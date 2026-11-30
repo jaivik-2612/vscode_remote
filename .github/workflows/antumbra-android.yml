@@ -605,10 +605,11 @@ jobs:
             # Now with the host's colour-buffer DMA features off (GLDMA and
             # GLDMA2 in the emulator's lib/advancedFeatures.ini), so that the
             # host stops offering ANDROID_EMU_read_color_buffer_dma, the
-            # extension the guest's assertion is about.
+            # extension the guest's assertion is about. Run 48: accepted, the
+            # same abort. Now also HasSharedSlotsHostMemoryAllocator off.
             gpu: swiftshader_indirect
             emulator-build: '16982698'
-            features: ' -feature -GLDMA -feature -GLDMA2'
+            features: ' -feature -GLDMA -feature -GLDMA2 -feature -HasSharedSlotsHostMemoryAllocator'
             limits: >-
               Android 17 emulator: its modem is simulated, so there is no real
               SIM and no IMS. MOD15's call record (call log and emergency number
