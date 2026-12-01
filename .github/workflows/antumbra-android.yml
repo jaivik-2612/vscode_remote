@@ -566,6 +566,7 @@ jobs:
             gpu: swiftshader_indirect
             emulator-build: '16428233'
             features: ''
+            screenshots: '1'
             limits: ''
           # LineageOS 23.2 is Android 16 QPR2 (36.1), which Google publishes
           # only with Google APIs. Not blocking.
@@ -578,6 +579,7 @@ jobs:
             gpu: swiftshader_indirect
             emulator-build: '16428233'
             features: ''
+            screenshots: '1'
             limits: ''
           # CI16: LineageOS 24.0, the January install's base, is Android 17.
           # Google's plain image (no Google services), next to the Android 16
@@ -610,6 +612,10 @@ jobs:
             gpu: swiftshader_indirect
             emulator-build: '16982698'
             features: ' -feature -GLDMA -feature -GLDMA2 -feature -HasSharedSlotsHostMemoryAllocator'
+            # Run 49: the abort is unchanged with all three features off.
+            # Now without screencap: if system_server then lives, only the
+            # screenshots set the abort off and this job can do without them.
+            screenshots: '0'
             limits: >-
               Android 17 emulator: its modem is simulated, so there is no real
               SIM and no IMS. MOD15's call record (call log and emergency number
@@ -619,6 +625,7 @@ jobs:
     env:
       ANTUMBRA_SERIAL: emulator-5554
       ANTUMBRA_CI_IMAGE: android-${{ matrix.image-api }};${{ matrix.target }};x86_64
+      ANTUMBRA_CI_SCREENSHOTS: ${{ matrix.screenshots }}
       # learning: names and destinations through Tor that are not in
       # ci/expected-destinations.txt are listed and noted; strict: they fail
       # the run. Switch to strict once the list has been learned.

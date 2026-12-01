@@ -146,8 +146,16 @@ wait_network() {
 }
 
 # screenshot NAME: $SHOTS/<scenario>-NAME.png
+# screenshot NAME: the screen as SHOTS/SCEN-NAME.png. ANTUMBRA_CI_SCREENSHOTS=0
+# takes none (CI16: on the Android 17 image screencap aborts in the
+# graphics driver; the job without it shows whether only screencap
+# sets the abort off).
 screenshot() {
 	local f=$SHOTS/$SCEN-$1.png
+	if [ "${ANTUMBRA_CI_SCREENSHOTS:-1}" = 0 ]; then
+		say "screenshot $1 skipped (ANTUMBRA_CI_SCREENSHOTS=0)"
+		return 0
+	fi
 	timeout 30 adb -s "$ANTUMBRA_SERIAL" exec-out screencap -p >"$f" 2>/dev/null
 	if [ "$(head -c 8 "$f" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ]; then
 		say "screenshot $(basename "$f")"
