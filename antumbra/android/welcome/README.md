@@ -34,7 +34,7 @@ compileSdk and targetSdk 36 (Android 16, LineageOS 23.2), minSdk 34.
 |---|---|
 | `app/src/main/java/org/antumbra/welcome/` | The app (one file per part; see below) |
 | `app/src/main/assets/builtin-bridges-obfs4.txt` | Tor Browser's built-in obfs4 bridges, written by `tools/builtin-bridges.sh` (not offered until lyrebird ships) |
-| `app/src/test/` | JVM unit tests: bridge checks, the provider's row, the status-page parser and the add-on rule, the policy lists, the lock task's features, when Quick power off waits (with the module's word on the last calls, MOD11), the two choices at Start and the module's word on the cell radio (WEL8), the radio line and the SIM states, that no identifier is read, the emergency card's number, lines, hook and Show my position (WEL10), the apps' location, phone state and carrier privileges and Location kept on for the chosen apps (WEL9), and the texts |
+| `app/src/test/` | JVM unit tests: bridge checks, the provider's row, the status-page parser and the add-on rule, the policy lists, the lock task's features, when Quick power off waits (with the module's word on the last calls, MOD11), the two choices at Start and the module's word on the cell radio (WEL8), the radio line and the SIM states, that no identifier is read, the emergency card's number, lines, hook and Show my position (WEL10), the apps' location, phone state and carrier privileges and Location kept on for the chosen apps (WEL9), the look (UI1: dynamic colour, the bars' insets, the emergency parts in place), and the texts |
 | `ci/welcome-adb.sh` | Installs, provisions and drives the app over adb, by hand. The CI emulator job drives Welcome with its own script (`antumbra/android/ci/emulator-antumbra.sh`), using the same test tags and provider URI, and calls this one only for `check-emergency`, `check-power-menu`, `check-policies --keep-adb` (with `--location-apps` in a session with apps chosen for location), `check-addon`, `check-module-word`, `check-choices`, `check-phone`, `check-module-cell`, `check-emergency-card`, `check-emergency-states`, `check-position` and `clear-position-test` (each with `--location-kept` in such a session), WEL9's `check-app-grants`, `check-carrier`, `clear-carrier-test` and `choose-location`, and MOD10's `check-live-list`; the app lab (`emulator-apps.sh`, a session with Administration on) for `check-policies --admin --keep-adb` and `check-addon` |
 | `ci/test-welcome-adb.sh` | Runs `welcome-adb.sh` against a fake adb (no device needed) |
 | `ci/build-probes.sh` | WEL9's probe apps for the emulator job: six code-less APKs that ask for location and phone state, built with `aapt2`, `zipalign` and `apksigner` and signed with two keys made for the build (the welcome job runs it, not blocking) |
@@ -47,7 +47,7 @@ compileSdk and targetSdk 36 (Android 16, LineageOS 23.2), minSdk 34.
 ## The screens
 
 1. **Welcome** (`WelcomeActivity`, `ui/WelcomeScreen.kt`). Title "Welcome to
-   Antumbra", then:
+   Antumbra" in the top app bar, then:
    - **Emergency** (WEL10, `ui/EmergencyCard.kt`), under the banners: the
      emergency number Android lists now, in large digits, the state lines
      and Show my position (see "Emergency card").
@@ -122,12 +122,26 @@ compileSdk and targetSdk 36 (Android 16, LineageOS 23.2), minSdk 34.
    power off" for what it can and cannot do, also from the lock screen, and
    why it is never on the power button.
 
-Visual design: the Material 3 "tonal spot" dark scheme from the seed
-`#4d2c9e`, the same values as the archived theme
-(`antumbra/config/rootfs/usr/share/antumbra/theme/shell.css`), completed with
-the roles that file did not need (generated once with
-material-color-utilities 0.3.0; only the values are kept, in `ui/Theme.kt`).
-System font (Roboto). Rows are at least 72 dp tall, buttons 56 to 64 dp.
+Visual design (UI1; D14 decided A, LineageOS's own modern Android look):
+Material You. Colour is Android's dynamic scheme, derived from the
+wallpaper of the user Welcome runs in, light or dark as the system is set;
+it is applied in the app alone, so nothing is written to the settings of
+the session's throwaway user or any other. Where Android offers no dynamic
+colour, the fallback is the Material 3 "tonal spot" scheme of one seed
+colour, `SEED` in `ui/Theme.kt` (`#4d2c9e`), light and dark: the dark one
+has the same values as the archived theme
+(`antumbra/config/rootfs/usr/share/antumbra/theme/shell.css`), completed
+with the roles that file did not need; both were generated once, offline,
+with material-color-utilities (2021 spec; only the values are kept). The
+window behind the first frame takes the fallback's surface for light or
+dark (`res/values{,-night}`). Both screens are drawn edge to edge
+(`enableEdgeToEdge`) with nothing under a system bar (`ScreenScaffold` in
+`ui/Components.kt`): a pinned top app bar with the screen's title takes the
+status bar's inset and never collapses, the page scrolls between the bars,
+and the pinned buttons sit on a tonal bar that runs under the navigation
+bar as its scrim (Android keeps its own contrast scrim for three-button
+navigation). Material 3's default typography in the system font; no font
+is bundled. Rows are at least 72 dp tall, buttons 56 to 64 dp.
 Laid out for 412 dp wide phones and narrower.
 
 The UI's test tags are exposed as resource ids

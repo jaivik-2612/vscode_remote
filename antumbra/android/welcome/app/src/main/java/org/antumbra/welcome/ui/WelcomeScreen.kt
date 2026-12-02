@@ -3,24 +3,14 @@ package org.antumbra.welcome.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +18,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -93,212 +82,190 @@ fun WelcomeScreen(
     scrollState: ScrollState = rememberScrollState(),
 ) {
     val c = ui.choices
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp),
-        ) {
-            Spacer(Modifier.height(24.dp))
-            Text(
-                stringResource(R.string.welcome_title),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .padding(horizontal = 8.dp)
-                    .testTag("welcome_title"),
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                stringResource(R.string.welcome_intro),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
-            if (ui.notDeviceOwner) {
-                Spacer(Modifier.height(16.dp))
-                WarningBanner(stringResource(R.string.warning_not_owner), tag = "warning_not_owner")
-            }
-            if (ui.addOnPresent == false) {
-                Spacer(Modifier.height(16.dp))
-                WarningBanner(stringResource(R.string.warning_no_addon), tag = "warning_no_addon")
-            }
-            if (PhoneTexts.simUnlockedWithoutAddOn(ui.phone.sims, ui.addOnPresent)) {
-                Spacer(Modifier.height(16.dp))
-                WarningBanner(stringResource(R.string.warning_sim_unlocked_no_addon), tag = "warning_sim_unlocked_no_addon")
-            }
-
-            EmergencyCard(ui.emergency, position, onShowPosition, onStopPosition, onHidePosition)
-
-            SectionTitle(stringResource(R.string.section_internet))
-            RowGroup(Modifier.selectableGroup()) {
-                InternetRow(Internet.WIFI, R.string.internet_wifi, R.string.internet_wifi_detail, "internet_wifi", ui, onChoices)
-                GroupDivider()
-                InternetRow(Internet.MOBILE, R.string.internet_mobile, R.string.internet_mobile_detail, "internet_mobile", ui, onChoices)
-                GroupDivider()
-                InternetRow(Internet.NONE, R.string.internet_none, R.string.internet_none_detail, "internet_none", ui, onChoices)
-            }
-
-            // How tor connects, only for a session with Internet.
-            if (c.internet != Internet.NONE) {
-                SectionTitle(stringResource(R.string.section_tor))
-                RowGroup(Modifier.selectableGroup()) {
-                    RadioRow(
-                        stringResource(R.string.tor_direct), stringResource(R.string.tor_direct_detail),
-                        selected = c.torMode != TorMode.BRIDGES, tag = "tor_direct",
-                        onSelect = { onChoices(c.copy(torMode = TorMode.DIRECT)) },
-                    )
-                    GroupDivider()
-                    RadioRow(
-                        stringResource(R.string.tor_bridges), stringResource(R.string.tor_bridges_detail),
-                        selected = c.torMode == TorMode.BRIDGES, tag = "tor_bridges",
-                        onSelect = { onChoices(c.copy(torMode = TorMode.BRIDGES)) },
-                    )
-                    if (c.torMode == TorMode.BRIDGES) {
-                        BridgeChoices(ui, onChoices)
-                    }
-                }
-            }
-
-            SectionTitle(stringResource(R.string.section_phone))
-            PhoneLines(ui.phone)
-            Spacer(Modifier.height(8.dp))
-            RowGroup(Modifier.selectableGroup()) {
-                val offReason = PhoneChoices.offReason(c)
-                RadioRow(
-                    stringResource(R.string.phone_off),
-                    stringResource(offReason ?: R.string.phone_off_detail),
-                    selected = c.cell == CellLevel.OFF, tag = "phone_off",
-                    enabled = offReason == null,
-                    onSelect = { onChoices(c.withPhone(false)) },
-                )
-                GroupDivider()
-                val callsReason = PhoneChoices.callsReason(ui.phone, ui.addOnPresent)
-                RadioRow(
-                    stringResource(R.string.phone_calls),
-                    stringResource(callsReason ?: R.string.phone_calls_detail),
-                    selected = c.cell != CellLevel.OFF, tag = "phone_calls",
-                    enabled = callsReason == null,
-                    onSelect = { onChoices(c.withPhone(true)) },
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            TextCard(stringResource(R.string.card_carrier), PhoneTexts.carrierChoice(c), tag = "card_carrier_choice")
-
-            SectionTitle(stringResource(R.string.section_location))
-            LocationChoices(ui, onChoices)
-
-            SectionTitle(stringResource(R.string.section_network))
-            RowGroup {
-                SwitchRow(
-                    stringResource(R.string.mac_title),
-                    stringResource(if (c.newMac) R.string.mac_on else R.string.mac_off),
-                    checked = c.newMac, tag = "switch_mac",
-                    onCheckedChange = { onChoices(c.copy(newMac = it)) },
-                )
-            }
-
-            SectionTitle(stringResource(R.string.section_storage))
-            RowGroup {
-                InfoRow(
-                    stringResource(R.string.persistent_title), stringResource(R.string.persistent_detail),
-                    tag = "row_persistent", enabled = false,
-                )
-            }
-
-            SectionTitle(stringResource(R.string.section_additional))
-            RowGroup {
-                SwitchRow(
-                    stringResource(R.string.admin_title), stringResource(R.string.admin_detail),
-                    checked = c.admin, tag = "switch_admin",
-                    onCheckedChange = { onChoices(c.copy(admin = it)) },
-                )
-                GroupDivider()
-                // Shown, but off and disabled until the Unsafe Browser app
-                // exists (W11): nothing in v0 would act on it.
-                SwitchRow(
-                    stringResource(R.string.unsafe_title), stringResource(R.string.unsafe_detail),
-                    checked = false, tag = "switch_unsafe_browser", enabled = false,
-                    onCheckedChange = {},
-                )
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-
+    ScreenScaffold(
+        title = stringResource(R.string.welcome_title),
+        titleTag = "welcome_title",
+        scrollState = scrollState,
         // The Start button stays visible above the navigation bar and the
         // keyboard, and so does "Emergency call" above it.
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
-            ) {
-                if (ui.emergencyError != null) {
-                    Text(
-                        ui.emergencyError,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 480.dp)
-                            .padding(bottom = 12.dp),
-                    )
-                }
-                if (ui.inCall) {
-                    // Before Start the only way back to a call whose screen
-                    // has left the front (EmergencyCall.returnToCall).
-                    Button(
-                        onClick = onReturnToCall,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 480.dp)
-                            .height(56.dp)
-                            .testTag("return_to_call"),
-                    ) {
-                        Text(stringResource(R.string.return_to_call), style = MaterialTheme.typography.titleMedium)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                }
-                EmergencyCallButton(onEmergencyCall, Modifier.fillMaxWidth().widthIn(max = 480.dp))
-                Spacer(Modifier.height(12.dp))
-                if (ui.startError != null) {
-                    Text(
-                        ui.startError,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 480.dp)
-                            .padding(bottom = 12.dp)
-                            .testTag("start_error"),
-                    )
-                }
-                Button(
-                    onClick = onStart,
-                    enabled = !ui.starting,
-                    contentPadding = ButtonDefaults.ContentPadding,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 480.dp)
-                        .height(64.dp)
-                        .testTag("start_button"),
-                ) {
-                    Text(
-                        stringResource(if (ui.starting) R.string.starting else R.string.start),
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
-                    )
+        bottomBar = { WelcomeActions(ui, onStart, onEmergencyCall, onReturnToCall) },
+    ) {
+        Text(
+            stringResource(R.string.welcome_intro),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
+        if (ui.notDeviceOwner) {
+            Spacer(Modifier.height(16.dp))
+            WarningBanner(stringResource(R.string.warning_not_owner), tag = "warning_not_owner")
+        }
+        if (ui.addOnPresent == false) {
+            Spacer(Modifier.height(16.dp))
+            WarningBanner(stringResource(R.string.warning_no_addon), tag = "warning_no_addon")
+        }
+        if (PhoneTexts.simUnlockedWithoutAddOn(ui.phone.sims, ui.addOnPresent)) {
+            Spacer(Modifier.height(16.dp))
+            WarningBanner(stringResource(R.string.warning_sim_unlocked_no_addon), tag = "warning_sim_unlocked_no_addon")
+        }
+
+        EmergencyCard(ui.emergency, position, onShowPosition, onStopPosition, onHidePosition)
+
+        SectionTitle(stringResource(R.string.section_internet))
+        RowGroup(Modifier.selectableGroup()) {
+            InternetRow(Internet.WIFI, R.string.internet_wifi, R.string.internet_wifi_detail, "internet_wifi", ui, onChoices)
+            GroupDivider()
+            InternetRow(Internet.MOBILE, R.string.internet_mobile, R.string.internet_mobile_detail, "internet_mobile", ui, onChoices)
+            GroupDivider()
+            InternetRow(Internet.NONE, R.string.internet_none, R.string.internet_none_detail, "internet_none", ui, onChoices)
+        }
+
+        // How tor connects, only for a session with Internet.
+        if (c.internet != Internet.NONE) {
+            SectionTitle(stringResource(R.string.section_tor))
+            RowGroup(Modifier.selectableGroup()) {
+                RadioRow(
+                    stringResource(R.string.tor_direct), stringResource(R.string.tor_direct_detail),
+                    selected = c.torMode != TorMode.BRIDGES, tag = "tor_direct",
+                    onSelect = { onChoices(c.copy(torMode = TorMode.DIRECT)) },
+                )
+                GroupDivider()
+                RadioRow(
+                    stringResource(R.string.tor_bridges), stringResource(R.string.tor_bridges_detail),
+                    selected = c.torMode == TorMode.BRIDGES, tag = "tor_bridges",
+                    onSelect = { onChoices(c.copy(torMode = TorMode.BRIDGES)) },
+                )
+                if (c.torMode == TorMode.BRIDGES) {
+                    BridgeChoices(ui, onChoices)
                 }
             }
         }
+
+        SectionTitle(stringResource(R.string.section_phone))
+        PhoneLines(ui.phone)
+        Spacer(Modifier.height(8.dp))
+        RowGroup(Modifier.selectableGroup()) {
+            val offReason = PhoneChoices.offReason(c)
+            RadioRow(
+                stringResource(R.string.phone_off),
+                stringResource(offReason ?: R.string.phone_off_detail),
+                selected = c.cell == CellLevel.OFF, tag = "phone_off",
+                enabled = offReason == null,
+                onSelect = { onChoices(c.withPhone(false)) },
+            )
+            GroupDivider()
+            val callsReason = PhoneChoices.callsReason(ui.phone, ui.addOnPresent)
+            RadioRow(
+                stringResource(R.string.phone_calls),
+                stringResource(callsReason ?: R.string.phone_calls_detail),
+                selected = c.cell != CellLevel.OFF, tag = "phone_calls",
+                enabled = callsReason == null,
+                onSelect = { onChoices(c.withPhone(true)) },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        TextCard(stringResource(R.string.card_carrier), PhoneTexts.carrierChoice(c), tag = "card_carrier_choice")
+
+        SectionTitle(stringResource(R.string.section_location))
+        LocationChoices(ui, onChoices)
+
+        SectionTitle(stringResource(R.string.section_network))
+        RowGroup {
+            SwitchRow(
+                stringResource(R.string.mac_title),
+                stringResource(if (c.newMac) R.string.mac_on else R.string.mac_off),
+                checked = c.newMac, tag = "switch_mac",
+                onCheckedChange = { onChoices(c.copy(newMac = it)) },
+            )
+        }
+
+        SectionTitle(stringResource(R.string.section_storage))
+        RowGroup {
+            InfoRow(
+                stringResource(R.string.persistent_title), stringResource(R.string.persistent_detail),
+                tag = "row_persistent", enabled = false,
+            )
+        }
+
+        SectionTitle(stringResource(R.string.section_additional))
+        RowGroup {
+            SwitchRow(
+                stringResource(R.string.admin_title), stringResource(R.string.admin_detail),
+                checked = c.admin, tag = "switch_admin",
+                onCheckedChange = { onChoices(c.copy(admin = it)) },
+            )
+            GroupDivider()
+            // Shown, but off and disabled until the Unsafe Browser app
+            // exists (W11): nothing in v0 would act on it.
+            SwitchRow(
+                stringResource(R.string.unsafe_title), stringResource(R.string.unsafe_detail),
+                checked = false, tag = "switch_unsafe_browser", enabled = false,
+                onCheckedChange = {},
+            )
+        }
+    }
+}
+
+/**
+ * The pinned actions: "Return to call" during a call, "Emergency call",
+ * and "Start Antumbra", the screen's primary action.
+ */
+@Composable
+private fun WelcomeActions(ui: WelcomeUi, onStart: () -> Unit, onEmergencyCall: () -> Unit, onReturnToCall: () -> Unit) {
+    if (ui.emergencyError != null) {
+        Text(
+            ui.emergencyError,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 480.dp)
+                .padding(bottom = 12.dp),
+        )
+    }
+    if (ui.inCall) {
+        // Before Start the only way back to a call whose screen
+        // has left the front (EmergencyCall.returnToCall).
+        Button(
+            onClick = onReturnToCall,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 480.dp)
+                .height(56.dp)
+                .testTag("return_to_call"),
+        ) {
+            Text(stringResource(R.string.return_to_call), style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+    EmergencyCallButton(onEmergencyCall, Modifier.fillMaxWidth().widthIn(max = 480.dp))
+    Spacer(Modifier.height(12.dp))
+    if (ui.startError != null) {
+        Text(
+            ui.startError,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 480.dp)
+                .padding(bottom = 12.dp)
+                .testTag("start_error"),
+        )
+    }
+    Button(
+        onClick = onStart,
+        enabled = !ui.starting,
+        contentPadding = ButtonDefaults.ContentPadding,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 480.dp)
+            .height(64.dp)
+            .testTag("start_button"),
+    ) {
+        Text(
+            stringResource(if (ui.starting) R.string.starting else R.string.start),
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+        )
     }
 }
 

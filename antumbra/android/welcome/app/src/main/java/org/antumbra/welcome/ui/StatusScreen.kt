@@ -6,20 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -88,43 +79,24 @@ fun StatusScreen(
     position: PositionActions = PositionActions(),
     scrollState: ScrollState = rememberScrollState(),
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp),
-        ) {
-            Spacer(Modifier.height(24.dp))
-            if (ui.session.started) Started(ui, onWifiSettings, onAddTile, position) else NotStarted(ui, onOpenWelcome)
-            Spacer(Modifier.height(24.dp))
-        }
+    ScreenScaffold(
+        title = stringResource(if (ui.session.started) R.string.status_title else R.string.app_name),
+        titleTag = "status_title",
+        scrollState = scrollState,
         // "Emergency call" and "Power off now" stay on screen, above the
         // navigation bar.
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
-            ) {
-                EmergencyCallButton(onEmergencyCall, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
-                PowerOff(ui, onPowerOff)
-            }
-        }
+        bottomBar = {
+            EmergencyCallButton(onEmergencyCall, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(12.dp))
+            PowerOff(ui, onPowerOff)
+        },
+    ) {
+        if (ui.session.started) Started(ui, onWifiSettings, onAddTile, position) else NotStarted(ui, onOpenWelcome)
     }
 }
 
 @Composable
 private fun NotStarted(ui: StatusUi, onOpenWelcome: () -> Unit) {
-    Title(stringResource(R.string.app_name))
-    Spacer(Modifier.height(8.dp))
     // The module holds a session although this process knows none:
     // Welcome's process was restarted after Start. A new Start would change
     // nothing, so only a restart helps.
@@ -144,8 +116,6 @@ private fun NotStarted(ui: StatusUi, onOpenWelcome: () -> Unit) {
 @Composable
 private fun Started(ui: StatusUi, onWifiSettings: () -> Unit, onAddTile: () -> Unit, position: PositionActions) {
     val s = ui.session
-    Title(stringResource(R.string.status_title))
-    Spacer(Modifier.height(8.dp))
     // "Offline" only with no Internet, no Phone and the cellular radio known to be off.
     val header = PhoneTexts.status(s.internet, s.torMode, ui.phone.radio, s.cell, ui.phone.carried)
     Text(
@@ -218,7 +188,7 @@ private fun PowerOff(ui: StatusUi, onPowerOff: () -> Unit) {
             ui.message,
             color = if (ui.messageIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(bottom = 12.dp).testTag("status_message"),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("status_message"),
         )
     }
     Button(
@@ -351,16 +321,6 @@ private fun Card(title: String, tag: String, content: @Composable ColumnScope.()
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
     }
-}
-
-@Composable
-private fun Title(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.headlineMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(horizontal = 8.dp).testTag("status_title"),
-    )
 }
 
 /** Body text; [inset] lines it up with the title outside cards. */

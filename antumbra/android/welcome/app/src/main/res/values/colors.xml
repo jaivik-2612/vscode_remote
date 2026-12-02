@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The few palette colours that views outside Compose need (window and
-     launcher icon). Same values as ui/Theme.kt. -->
+<!-- The few palette colours that views outside Compose need. surface and
+     primary are the launcher icon's (always the dark fallback's, ui/Theme.kt).
+     window_background is the window behind the first frame: the fallback
+     scheme's surface for the system's light or dark setting (values-night),
+     so that no frame of the other shade shows before Compose draws. -->
 <resources>
     <color name="surface">#FF141218</color>
     <color name="primary">#FFCEBDFE</color>
+    <color name="window_background">#FFFDF7FF</color>
 </resources>
