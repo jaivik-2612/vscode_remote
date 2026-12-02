@@ -592,7 +592,11 @@ jobs:
             # is android-37.0 (run 42: there is no platforms;android-37).
             api-level: '37.0'
             image-api: '37.0'
-            target: default
+            # Run 50: the abort is the image's own, screenshots or not, and
+            # the default image is already at its newest revision (r06). Now
+            # the Automated Test Device image (aosp_atd, no Google services),
+            # with screenshots again.
+            target: aosp_atd
             optional: true
             # Run 44: with swiftshader_indirect the Android 17 image's
             # graphics driver aborts ('Assertion failed: !rcEnc->
@@ -615,7 +619,7 @@ jobs:
             # Run 49: the abort is unchanged with all three features off.
             # Now without screencap: if system_server then lives, only the
             # screenshots set the abort off and this job can do without them.
-            screenshots: '0'
+            screenshots: '1'
             limits: >-
               Android 17 emulator: its modem is simulated, so there is no real
               SIM and no IMS. MOD15's call record (call log and emergency number
