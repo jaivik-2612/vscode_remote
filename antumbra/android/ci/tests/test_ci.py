@@ -1290,6 +1290,22 @@ class ModuleParsersTest(unittest.TestCase):
                 line = "telecom=0 0 - - 0; registry=0 0 %s; ims=%s; phone=yes" % (radio, ims)
                 self.assertEqual(self.level(line), "ok", line)
 
+    def test_android_17_line(self):
+        # From API 37 the probe reads calls with telecom_state17 (MOD15), whose
+        # two more words are "- -" with no call (run 54's real dump).
+        line = "telecom=0 0 - - 0 - -; registry=0 0 on; ims=none; phone=yes"
+        self.assertEqual(self.level(line), "ok")
+        self.assertEqual(self.level(line.replace("; phone=yes", "")), "warn")
+        for bad in ("0 0 - - 0 - 5", "0 0 - - 0 1700000000 -", "0 0 - - 0 -", "0 0 - - 0 - - -",
+                    "0 0 u - 0 - -", "1 1 o 1 0 - -"):
+            out = line.replace("0 0 - - 0 - -", bad)
+            self.assertEqual(self.level(out), "fail", out)
+
+    def test_the_probe_picks_the_parser_by_android_version(self):
+        text = read(os.path.join(CI, "emulator-antumbra.sh"))
+        self.assertIn("if cell_android17; then t=\\$(cell_telecom17 | telecom_state17) || t=unreadable;", text)
+        self.assertIn("else t=\\$(cell_dump telecom | telecom_state) || t=unreadable; fi;", text)
+
     def test_run_21_line_without_the_phone_part(self):
         # Run 21 (af748d0) printed this, before phone= existed: its parts pass.
         self.assertEqual(self.level("telecom=0 0 - - 0; registry=0 0 on; ims=none"), "warn")

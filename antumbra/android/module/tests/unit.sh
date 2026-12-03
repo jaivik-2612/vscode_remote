@@ -4566,5 +4566,15 @@ if grep -q '^		look_step "\$NOW"$' "$MODULE/service.sh"; then ok "service.sh: lo
 # shellcheck disable=SC2016 # literal text of service.sh
 if grep -q '\[ "\$LOOK_TURN" = "\$NOW" \]; } && ports_check' "$MODULE/service.sh"; then ok "service.sh: ports checked again after the look"; else bad "service.sh: no ports check after the look"; fi
 
+# --- MOD15 against a real Android 17 dump (CI16): 'dumpsys telecom' from the
+# CI's Android 17 emulator (run 54, aosp_atd, no calls) --------------------------
+FIX17=$HERE/fixtures/android17-emulator-telecom.txt
+expect "telecom_state17: run 54's real Android 17 dump, no call" "0 0 - - 0 - -" \
+	"$({ cat "$FIX17"; echo "$TS17_END"; } | telecom_state17)"
+expect "telecom_state17: the same dump without the module's end line is refused" 1 \
+	"$(telecom_state17 <"$FIX17" >/dev/null 2>&1; echo $?)"
+expect "telecom_state (Android 16): refuses the Android 17 dump (no Analytics)" 1 \
+	"$(telecom_state <"$FIX17" >/dev/null 2>&1; echo $?)"
+
 echo "  $fails failed"
 [ "$fails" -eq 0 ]
