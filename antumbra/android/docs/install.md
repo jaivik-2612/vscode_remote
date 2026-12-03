@@ -272,10 +272,9 @@ v31.0, the version Antumbra has read and tested against, not the newest.
 2. In the Magisk app: *Modules*, *Install from storage*, choose the zip.
    The installer refuses any phone that is not a `hotdog` running LineageOS
    on the Android version its release names, and any file whose SHA-256
-   differs from the zip's list. Today's module names Android 16 (API 36):
-   the release for 24.0 (Android 17, API 37) comes after MOD15 (the call
-   record Android 17 no longer keeps) and CI16 (the leak test on Android 17),
-   and the install waits for it.
+   differs from the zip's list. The module accepts Android 16 (API 36) and
+   Android 17 (API 37, LineageOS 24.0): MOD15 reads Android 17's call
+   record and CI16 runs the leak test on Android 17.
 3. Restart. From now on the firewall is armed before Android starts, saved
    Wi-Fi networks live only in RAM, mobile data is stored as off for every
    SIM Android knows, and the network stays closed until the Welcome

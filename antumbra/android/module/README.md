@@ -41,7 +41,7 @@ directory and sources `customize.sh`, which:
 
 1. maps the CPU to `arm64-v8a` (the phone) or `x86_64` (the emulator) and
    refuses anything else;
-2. requires API 36 (Android 16);
+2. requires API 36 or 37 (Android 16, or Android 17: LineageOS 24.0);
 3. requires the OnePlus 7T Pro (`ro.product.device`, `ro.lineage.device`
    or `ro.product.vendor.device` is `hotdog`) running LineageOS
    (`ro.lineage.version`), or the Android emulator (`ro.boot.qemu=1`,

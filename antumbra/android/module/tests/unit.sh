@@ -4391,12 +4391,13 @@ fi
 eval "$(sed -n '/^antumbra_api_gate() {$/,/^}$/p' "$HERE/../customize.sh")"
 expect "api gate: Android 16 on the phone" ok "$(antumbra_api_gate 36 0)"
 expect "api gate: Android 16 on the emulator" ok "$(antumbra_api_gate 36 1)"
-expect "api gate: Android 17 on the emulator, for CI16" emulator "$(antumbra_api_gate 37 1)"
-expect "api gate: Android 17 on the phone is refused" no "$(antumbra_api_gate 37 0)"
+expect "api gate: Android 17 on the emulator" ok "$(antumbra_api_gate 37 1)"
+expect "api gate: Android 17 (LineageOS 24.0) on the phone" ok "$(antumbra_api_gate 37 0)"
 expect "api gate: Android 15 refused" no "$(antumbra_api_gate 35 1)"
 expect "api gate: Android 18 refused, even on the emulator" no "$(antumbra_api_gate 38 1)"
 expect "api gate: an empty level refused" no "$(antumbra_api_gate '' 1)"
-expect "api gate: an odd emulator flag is the phone's" no "$(antumbra_api_gate 37 yes)"
+expect "api gate: an odd emulator flag changes nothing" ok "$(antumbra_api_gate 37 yes)"
+expect "api gate: Android 17 written as 37.0 refused" no "$(antumbra_api_gate 37.0 0)"
 
 # --- UI2: the look (look_json, look_want, look_step) ---------------------------------
 LJ='{"android.theme.customization.system_palette":"4D2C9E","android.theme.customization.accent_color":"4D2C9E","android.theme.customization.theme_style":"TONAL_SPOT","android.theme.customization.color_source":"preset"}'
