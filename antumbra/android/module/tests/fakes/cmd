@@ -42,6 +42,10 @@ case "$*" in
 		echo "no owners"
 	fi
 	;;
+'activity get-current-user')
+	# The user in the foreground: /antumbra-test/current-user, else 0.
+	cat $T/current-user 2>/dev/null || echo 0
+	;;
 'connectivity airplane-mode')
 	if [ "$(get airplane_mode_on)" = 1 ]; then echo enabled; else echo disabled; fi
 	;;

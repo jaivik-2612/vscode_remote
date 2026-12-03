@@ -125,8 +125,9 @@ compileSdk and targetSdk 36 (Android 16, LineageOS 23.2), minSdk 34.
 Visual design (UI1; D14 decided A, LineageOS's own modern Android look):
 Material You. Colour is Android's dynamic scheme, derived from the
 wallpaper of the user Welcome runs in, light or dark as the system is set;
-it is applied in the app alone, so nothing is written to the settings of
-the session's throwaway user or any other. Where Android offers no dynamic
+it is applied in the app alone: Welcome writes nothing to the settings of
+the session's throwaway user or any other (the system's palette is the
+module's, below). Where Android offers no dynamic
 colour, the fallback is the Material 3 "tonal spot" scheme of one seed
 colour, `SEED` in `ui/Theme.kt` (`#4d2c9e`), light and dark: the dark one
 has the same values as the archived theme
@@ -143,6 +144,19 @@ bar as its scrim (Android keeps its own contrast scrim for three-button
 navigation). Material 3's default typography in the system font; no font
 is bundled. Rows are at least 72 dp tall, buttons 56 to 64 dp.
 Laid out for 412 dp wide phones and narrower.
+
+The rest of the system (UI2): the module, not Welcome, gives the system
+UI, the launcher and Settings the same palette in every session. As root
+it writes the foreground user's Settings.Secure
+`theme_customization_overlay_packages` as Android's "Wallpaper & style"
+picker would for a preset colour: `SEED` as `system_palette` and
+`accent_color`, style `TONAL_SPOT`, source `preset` (module README, "The
+look: Antumbra's palette in every session"). A device owner may not write
+that key (`setSecureSetting` allows only a short list), so Welcome writes
+nothing. Once the palette is applied, Welcome's dynamic colour is the
+system's palette of `SEED`, so the app and the system agree; light or
+dark still follows the system. A unit test of the module keeps its seed
+equal to `SEED`: change both together.
 
 The UI's test tags are exposed as resource ids
 (`testTagsAsResourceId`), so uiautomator and test scripts find controls by

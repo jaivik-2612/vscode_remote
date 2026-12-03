@@ -2450,20 +2450,23 @@ S_STARTED=0 SES_CELL=off
 # ports again at once, so that neither the look nor the word (up to 10 s)
 # is added to the next turn's wait (regressions-3); the live list of apps
 # with carrier privileges (MOD10) comes after the word on the cell radio,
-# and a turn that read or told it checks the ports too.
+# and a turn that read or told it checks the ports too; so does a turn in
+# which the look (UI2) asked the settings provider.
 # line_of PATTERN: the number of the one line of service.sh that is
 # exactly PATTERN (a fixed string, the indentation included).
 line_of() { grep -n -x -F "$1" "$MODULE/service.sh" | sed 's/:.*//'; }
 # shellcheck disable=SC2016 # lines of service.sh, not expanded here
 r="$(line_of '		cell_step "$NOW"') $(line_of '		cell_tell "$NOW"') $(line_of '		cell_offer_tell "$NOW"')"
 # shellcheck disable=SC2016 # lines of service.sh, not expanded here
-r="$r $(line_of '		priv_step "$NOW"') $(line_of '		{ [ "$CELL_LOOKED" = "$NOW" ] || [ "$CELL_OFFER_TOLD" = "$NOW" ] || [ "$PRIV_TURN" = "$NOW" ]; } && ports_check')"
+r="$r $(line_of '		priv_step "$NOW"') $(line_of '		look_step "$NOW"')"
+# shellcheck disable=SC2016 # lines of service.sh, not expanded here
+r="$r $(line_of '		{ [ "$CELL_LOOKED" = "$NOW" ] || [ "$CELL_OFFER_TOLD" = "$NOW" ] || [ "$PRIV_TURN" = "$NOW" ] || [ "$LOOK_TURN" = "$NOW" ]; } && ports_check')"
 case $r in
-[0-9]*' '[0-9]*' '[0-9]*' '[0-9]*' '[0-9]*)
-	# shellcheck disable=SC2086 # five line numbers
+[0-9]*' '[0-9]*' '[0-9]*' '[0-9]*' '[0-9]*' '[0-9]*)
+	# shellcheck disable=SC2086 # six line numbers
 	set -- $r
-	step_check "service.sh: look, word, word on the cell radio, the live list, then the port check, one after the other ($r)" \
-		test "$2" = $(($1 + 1)) -a "$3" = $(($2 + 1)) -a "$4" = $(($3 + 1)) -a "$5" = $(($4 + 1))
+	step_check "service.sh: look, word, word on the cell radio, the live list, the palette, then the port check, one after the other ($r)" \
+		test "$2" = $(($1 + 1)) -a "$3" = $(($2 + 1)) -a "$4" = $(($3 + 1)) -a "$5" = $(($4 + 1)) -a "$6" = $(($5 + 1))
 	;;
 *) bad "service.sh: look, words, then the port check: lines not found ($r)" ;;
 esac
@@ -4394,6 +4397,174 @@ expect "api gate: Android 15 refused" no "$(antumbra_api_gate 35 1)"
 expect "api gate: Android 18 refused, even on the emulator" no "$(antumbra_api_gate 38 1)"
 expect "api gate: an empty level refused" no "$(antumbra_api_gate '' 1)"
 expect "api gate: an odd emulator flag is the phone's" no "$(antumbra_api_gate 37 yes)"
+
+# --- UI2: the look (look_json, look_want, look_step) ---------------------------------
+LJ='{"android.theme.customization.system_palette":"4D2C9E","android.theme.customization.accent_color":"4D2C9E","android.theme.customization.theme_style":"TONAL_SPOT","android.theme.customization.color_source":"preset"}'
+expect "look: the JSON written" "$LJ" "$(look_json)"
+expect "look: the key" theme_customization_overlay_packages "$LOOK_KEY"
+# The seed is Welcome's SEED (0xFFRRGGBB in ui/Theme.kt), where the tree has it.
+THEME_KT=$MODULE/../welcome/app/src/main/java/org/antumbra/welcome/ui/Theme.kt
+if [ -f "$THEME_KT" ]; then
+	expect "look: the seed is Welcome's SEED" "$LOOK_SEED" \
+		"$(sed -n 's/^const val SEED: Long = 0xFF\([0-9A-Fa-f]\{6\}\)$/\1/p' "$THEME_KT")"
+else
+	ok "look: Welcome's Theme.kt is not in this tree (the seed check is skipped)"
+fi
+for u in 0 10 11 999999; do
+	if look_user_ok "$u"; then ok "look_user_ok accepts $u"; else bad "look_user_ok refuses $u"; fi
+done
+for u in '' -1 1a ' 0' '0 ' 1234567 '10
+11'; do
+	d=$(printf '%s' "$u" | tr '\n' '|')
+	if look_user_ok "$u"; then bad "look_user_ok accepts [$d]"; else ok "look_user_ok refuses [$d]"; fi
+done
+P=android.theme.customization
+expect "look_want: no value" write "$(look_want '')"
+expect "look_want: an empty object" write "$(look_want '{}')"
+expect "look_want: Antumbra's already" same "$(look_want "$LJ")"
+expect "look_want: from the wallpaper alone" write \
+	"$(look_want "{\"$P.color_both\":\"0\",\"$P.color_source\":\"home_wallpaper\",\"_applied_timestamp\":1700000000000}")"
+expect "look_want: from the wallpaper, with a style and an index" write \
+	"$(look_want "{\"$P.theme_style\":\"VIBRANT\",\"$P.color_source\":\"lock_wallpaper\",\"$P.color_index\":\"2\",\"$P.system_palette\":\"112233\",\"$P.accent_color\":\"112233\",\"$P.dynamic_color\":\"x\"}")"
+expect "look_want: a preset of the person's own" keep \
+	"$(look_want "{\"$P.system_palette\":\"FF0000\",\"$P.color_source\":\"preset\"}")"
+expect "look_want: a preset, with spaces" keep \
+	"$(look_want "{ \"$P.color_source\" : \"preset\" }")"
+expect "look_want: Antumbra's colour in another order (a preset)" keep \
+	"$(look_want "{\"$P.color_source\":\"preset\",\"$P.system_palette\":\"4D2C9E\"}")"
+expect "look_want: a font choice" keep \
+	"$(look_want "{\"$P.font\":\"com.example.font\",\"$P.color_source\":\"home_wallpaper\"}")"
+expect "look_want: an icon shape" keep "$(look_want "{\"$P.shape\":\"com.example.shape\"}")"
+expect "look_want: not a JSON object" keep "$(look_want 'garbage')"
+expect "look_want: a JSON array" keep "$(look_want '[1]')"
+
+# The real command lines, through a stand-in for toybox (TB): each call is
+# logged; FAKE_LOOK_OUT is what it prints, FAKE_LOOK_RC its status.
+LOOK_CALLS=$LOGDIR/look-calls
+look_tb() {
+	printf '%s\n' "$*" >>"$LOOK_CALLS"
+	[ -z "${FAKE_LOOK_OUT-}" ] || printf '%s\n' "$FAKE_LOOK_OUT"
+	return "${FAKE_LOOK_RC:-0}"
+}
+: >"$LOOK_CALLS"
+OLD_TB=$TB
+TB=look_tb
+FAKE_LOOK_OUT=10 FAKE_LOOK_RC=0
+expect "look_current_user: the user" 10 "$(look_current_user)"
+FAKE_LOOK_OUT=null
+expect "look_get: null is no value" "" "$(look_get 10)"
+FAKE_LOOK_OUT=$LJ
+expect "look_get: the value" "$LJ" "$(look_get 10)"
+FAKE_LOOK_OUT='' FAKE_LOOK_RC=1
+if look_get 10 >/dev/null; then bad "look_get: a provider that fails is no value"; else ok "look_get: fails when the provider fails"; fi
+if look_put 10 "$LJ"; then bad "look_put: a failed write succeeds"; else ok "look_put: a failed write fails"; fi
+FAKE_LOOK_RC=0
+if look_put 10 "$LJ"; then ok "look_put: a write"; else bad "look_put: a write fails"; fi
+expect "look: the command lines" "timeout 5 /system/bin/cmd activity get-current-user|timeout 10 /system/bin/settings --user 10 get secure $LOOK_KEY|timeout 10 /system/bin/settings --user 10 get secure $LOOK_KEY|timeout 10 /system/bin/settings --user 10 get secure $LOOK_KEY|timeout 10 /system/bin/settings --user 10 put secure $LOOK_KEY $LJ|timeout 10 /system/bin/settings --user 10 put secure $LOOK_KEY $LJ" \
+	"$(tr '\n' '|' <"$LOOK_CALLS" | sed 's/|$//')"
+TB=$OLD_TB
+
+# look_step, turn by turn: FAKE_USER the foreground user; FAKE_VAL_<user> a
+# user's value (unset: none); FAKE_GET_FAIL / FAKE_PUT_FAIL make the provider
+# fail. Calls go to LOOK_CALLS.
+look_current_user() { printf '%s\n' "$FAKE_USER"; }
+look_get() {
+	echo "get $1" >>"$LOOK_CALLS"
+	[ "${FAKE_GET_FAIL:-0}" = 0 ] || return 1
+	eval "printf '%s\n' \"\${FAKE_VAL_$1-}\""
+}
+look_put() {
+	echo "put $1 $2" >>"$LOOK_CALLS"
+	[ "${FAKE_PUT_FAIL:-0}" = 0 ] || return 1
+	eval "FAKE_VAL_$1=\$2"
+}
+calls() { tr '\n' '|' <"$LOOK_CALLS" | sed 's/|$//'; }
+look_reset() {
+	LOOK_USER='' LOOK_DONE='' LOOK_TRIES=0 LOOK_NEXT=0 LOOK_TURN=''
+	FAKE_GET_FAIL=0 FAKE_PUT_FAIL=0
+	: >"$LOOK_CALLS"
+	: >"$LOGDIR/module.log"
+}
+look_reset
+FAKE_USER=0
+unset FAKE_VAL_0 FAKE_VAL_10
+look_step 100
+expect "look_step: user 0 without a value gets Antumbra's palette" "get 0|put 0 $LJ" "$(calls)"
+expect "look_step: the turn is marked (the ports are checked again)" 100 "$LOOK_TURN"
+if said "look: Antumbra's palette set for user 0"; then ok "look_step: logged"; else bad "look_step: not logged"; fi
+if grep -q -e 4D2C9E -e '{' "$LOGDIR/module.log"; then bad "look_step: the log holds the value"; else ok "look_step: the log holds no value"; fi
+: >"$LOOK_CALLS"
+look_step 102
+expect "look_step: nothing before 5 seconds" "" "$(calls)"
+look_step 105
+expect "look_step: the same user, nothing asked again" "" "$(calls)"
+expect "look_step: no settings call, no turn marked" 100 "$LOOK_TURN"
+# A session's throwaway user comes to the foreground (AM1).
+FAKE_USER=10
+look_step 110
+expect "look_step: a new user gets it too" "get 10|put 10 $LJ" "$(calls)"
+: >"$LOOK_CALLS"
+FAKE_USER=0
+look_step 115
+expect "look_step: back to user 0: read, already Antumbra's, nothing written" "get 0" "$(calls)"
+if said "user 0 has Antumbra's palette already"; then ok "look_step: 'already' logged"; else bad "look_step: 'already' not logged"; fi
+# A foreground user that cannot be read: nothing asked.
+look_reset
+for FAKE_USER in '' 'Error: no activity service' -5; do
+	look_step 200
+	LOOK_NEXT=0
+done
+expect "look_step: an unreadable foreground user, nothing asked" "" "$(calls)"
+expect "look_step: an unreadable foreground user, nothing marked" "" "$LOOK_DONE"
+# A choice of the person's own is kept.
+look_reset
+FAKE_USER=11
+# shellcheck disable=SC2034 # read through eval (look_get)
+FAKE_VAL_11="{\"$P.system_palette\":\"FF0000\",\"$P.color_source\":\"preset\"}"
+look_step 300
+expect "look_step: a preset of the person's own, read and kept" "get 11" "$(calls)"
+expect "look_step: kept, and handled" 11 "$LOOK_DONE"
+if said "user 11 has a colour or style of its own; kept"; then ok "look_step: 'kept' logged"; else bad "look_step: 'kept' not logged"; fi
+# Failure: the write fails; tried again 30 s later, 3 tries, then left.
+look_reset
+FAKE_USER=12
+unset FAKE_VAL_12
+FAKE_PUT_FAIL=1
+look_step 400
+expect "look_step: a failed write, tried again 30 s later" 430 "$LOOK_NEXT"
+expect "look_step: a failed write, not handled yet" "" "$LOOK_DONE"
+look_step 420
+expect "look_step: nothing before the 30 s" "get 12|put 12 $LJ" "$(calls)"
+look_step 430
+look_step 460
+expect "look_step: three tries" "get 12|put 12 $LJ|get 12|put 12 $LJ|get 12|put 12 $LJ" "$(calls)"
+expect "look_step: then left for that user" 12 "$LOOK_DONE"
+if said "look: the palette could not be set for user 12 (3 tries); left as it is"; then ok "look_step: the failure logged"; else bad "look_step: the failure not logged"; fi
+expect "look_step: the failure logged once" 1 "$(grep -c 'could not be set' "$LOGDIR/module.log")"
+: >"$LOOK_CALLS"
+look_step 600
+look_step 700
+expect "look_step: nothing more for that user" "" "$(calls)"
+# The provider does not answer: the same tries, nothing written.
+look_reset
+FAKE_USER=13
+FAKE_GET_FAIL=1
+look_step 500
+look_step 530
+look_step 560
+look_step 590
+expect "look_step: an unreadable value, three reads, no write" "get 13|get 13|get 13" "$(calls)"
+expect "look_step: an unreadable value, then left" 13 "$LOOK_DONE"
+# look_step always returns 0 (service.sh's loop goes on whatever happens).
+look_reset
+FAKE_USER=14 FAKE_PUT_FAIL=1
+if look_step 800; then ok "look_step: returns 0 after a failed write"; else bad "look_step: returns non-zero"; fi
+# service.sh runs it in the turn's Settings block, with the ports checked
+# again after a turn that asked the provider.
+# shellcheck disable=SC2016 # literal text of service.sh
+if grep -q '^		look_step "\$NOW"$' "$MODULE/service.sh"; then ok "service.sh: look_step at every turn"; else bad "service.sh: look_step not called"; fi
+# shellcheck disable=SC2016 # literal text of service.sh
+if grep -q '\[ "\$LOOK_TURN" = "\$NOW" \]; } && ports_check' "$MODULE/service.sh"; then ok "service.sh: ports checked again after the look"; else bad "service.sh: no ports check after the look"; fi
 
 echo "  $fails failed"
 [ "$fails" -eq 0 ]

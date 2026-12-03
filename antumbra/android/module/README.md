@@ -273,6 +273,11 @@ the person may set by hand for tor.
    - the firewall is checked every 30 seconds with `status`, and if it is
      not live the property is removed at once and `apply` runs again;
    - tor's bootstrap progress is asked while it connects;
+   - **the look** (UI2): every 5 seconds the user in the foreground
+     (`cmd activity get-current-user`), and Antumbra's Material You
+     palette written once for a user not yet handled in this boot (see
+     "The look: Antumbra's palette in every session" below); a turn that
+     asked the settings provider checks the ports again too;
    - `status.json` is rewritten when something changed, and at least once
      a minute;
    - when Android begins to shut down (`sys.shutdown.requested`, which
@@ -999,6 +1004,63 @@ the background chain exempts `lo`), so the module sets it on LineageOS
 only. It adds little when the module is absent: apps whose switch is on
 still go online.
 
+### The look: Antumbra's palette in every session (UI2)
+
+D14 kept LineageOS's own modern look; UI2 gives the system UI (status
+bar, quick settings, lock screen), the launcher and Settings Antumbra's
+Material You colours, the way Android's "Wallpaper & style" picker sets a
+preset colour. SystemUI's `ThemeOverlayController` reads one value per
+Android user, Settings.Secure `theme_customization_overlay_packages`, and
+builds the system palette from it (keys in `ThemeOverlayApplier`; both
+read the same way in AOSP `android16-release` and `android17-release`).
+The module writes, for the user in the foreground:
+
+```json
+{"android.theme.customization.system_palette":"4D2C9E",
+ "android.theme.customization.accent_color":"4D2C9E",
+ "android.theme.customization.theme_style":"TONAL_SPOT",
+ "android.theme.customization.color_source":"preset"}
+```
+
+(one line on the phone). `4D2C9E` is Welcome's `SEED` (`ui/Theme.kt`;
+a unit test keeps the two equal), so Welcome's own colours and the
+system's agree: where Welcome takes the dynamic colour, it now reads this
+palette. `system_palette` is parsed as `#RRGGBB`; `TONAL_SPOT` is the
+picker's default style (an unknown style falls back to it); `preset`
+keeps it when the wallpaper changes (SystemUI replaces the colour from the
+wallpaper only for another source). Light or dark stays as the system is
+set: `ui_night_mode` is never written.
+
+- **Who writes it:** the module, as root, with `settings --user <id> put
+  secure …`. Welcome cannot: `DevicePolicyManager.setSecureSetting` takes
+  only a short list of keys for a device owner (`DevicePolicyManagerService`,
+  `SECURE_SETTINGS_DEVICEOWNER_ALLOWLIST`: the default input method, first-use
+  hints, unknown sources, location mode), and this key is not on it.
+- **When:** looks are per Android user, so the module asks every 5 seconds
+  which user is in the foreground and handles each user once per boot:
+  user 0 now, each session's throwaway user once sessions run in one
+  (AM1), as soon as Android switches to it. SystemUI watches the value for
+  all users and applies it at once for the current user once that user's
+  setup is complete (otherwise when setup completes); no restart or user
+  switch is needed. Applying it is an ordinary configuration change:
+  open activities, Welcome's included, are recreated, as with a new
+  wallpaper.
+- **What is kept:** a value that already names a preset colour (Antumbra's,
+  or one the person picked), a value with any key besides the colour keys
+  SystemUI itself writes (a font, icon or shape choice), and anything that
+  is not a JSON object. Written: no value, or colours taken from the
+  wallpaper alone. A person who picks another colour in a session keeps it
+  until the next start, when the module writes Antumbra's again only if the
+  choice was a wallpaper's colours.
+- **Failure:** a write or read that fails is tried twice more, 30 seconds
+  apart, then left for that user until the next start, with one line in
+  the module log (`look: …`, the user number only, never the value).
+  Nothing else waits for it or depends on it: the firewall, tor, DNS,
+  the cell radio, Welcome's policy and the emergency paths are untouched.
+- Uninstalling leaves the value in place (`uninstall.sh` runs before the
+  settings provider answers); it is an ordinary preset in "Wallpaper &
+  style", which the person can change there.
+
 ### No `sepolicy.rule`
 
 Nothing the module does needs a policy change: its scripts and the
@@ -1384,6 +1446,11 @@ Installing Welcome and making it the device owner is the CI job's part.
 The module's `customize.sh` also writes the early arm script there, which
 nothing runs on the emulator.
 
+`service.sh` writes the look (UI2) there as on the phone: the CI's
+screenshots taken after the module started (status bar, quick settings,
+Settings, the launcher, and Welcome where it takes the dynamic colour)
+show Antumbra's palette instead of the wallpaper's.
+
 On the emulator only, `start_dnsfilter` honours the CI's switch
 `debug.antumbra.log_queries=1` (set before the install): it starts the
 filter with `-debug-log-queries -status-refresh 0`, so the leak test can
@@ -1596,7 +1663,14 @@ NFLOG summary of a capture built byte by byte, and the whole kit over
 stand-ins for Android's tools and files (every section, nothing written,
 only reads asked, no identifier in the report; `--listen` only with
 nfnetlink_log already the default logger and the group free), with the
-host's awk and with busybox's. Under
+host's awk and with busybox's; the look (UI2): the JSON written and its
+seed equal to Welcome's `SEED`, user numbers accepted and refused, which
+values are written, left as Antumbra's or kept (a preset, a font or shape
+key, no JSON object), the real command lines (`cmd activity
+get-current-user`, `settings --user N get|put secure`), and `look_step`
+turn by turn (once per user, a new foreground user, an unreadable one,
+three tries 30 s apart on a failed read or write and then nothing, one
+log line without the value). Under
 `sh`, dash, busybox and mksh (`MKSH=` names Android's).
 
 **`tests/e2e-host.sh`** (root, Linux): the module's real scripts with the

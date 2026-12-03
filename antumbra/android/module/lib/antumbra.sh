@@ -795,6 +795,151 @@ framework_ready() {
 		/system/bin/settings get global airplane_mode_on >/dev/null 2>&1
 }
 
+# --- The look (UI2) ------------------------------------------------------------------
+#
+# The system UI, the launcher and Settings take Antumbra's Material You
+# palette in every session, the way Android's own "Wallpaper & style"
+# picker sets a preset colour: one value per Android user,
+# Settings.Secure theme_customization_overlay_packages, a JSON object whose
+# keys and values are those SystemUI reads (ThemeOverlayController and
+# ThemeOverlayApplier, frameworks/base packages/SystemUI, android16-release
+# and android17-release alike): "system_palette" a colour as RRGGBB (parsed
+# with Color.parseColor after a "#" is put in front), "accent_color" the
+# same, "theme_style" TONAL_SPOT (ThemeStyle.valueOf; an unknown style
+# falls back to TONAL_SPOT), and "color_source" preset, so that a new
+# wallpaper does not replace the colour (SystemUI rewrites the value from
+# the wallpaper only when the source is not "preset"). SystemUI watches the
+# value for every user and applies it at once for the current user, once
+# that user's setup is complete (else when it completes); for another user,
+# when Android switches to it. Light or dark stays as the system is set
+# (ui_night_mode is never written). A device owner cannot write the key
+# (DevicePolicyManager.setSecureSetting allows only a short list in
+# DevicePolicyManagerService, which does not include it), so the module
+# does, as root, for the user in the foreground: user 0 now, each
+# session's throwaway user once sessions run in one (AM1). The colour is
+# Welcome's SEED (welcome/.../ui/Theme.kt), so Welcome and the system agree;
+# Welcome's dynamic colour then reads this palette too.
+#
+# Kept as it is: a value with a preset colour already (Antumbra's, or one
+# the person chose), with any key outside the colour keys SystemUI itself
+# writes (a font, icon or shape choice), or one that is not a JSON object.
+# Written: no value, or a value from the wallpaper's colours alone. A write
+# that fails is tried twice more, 30 seconds apart, then left for that user
+# until the next start; nothing else depends on it. The log names the user
+# number only, never the value.
+LOOK_SEED=4D2C9E
+LOOK_KEY=theme_customization_overlay_packages
+LOOK_USER=    # the foreground user last seen
+LOOK_DONE=    # the user whose value was handled (written, kept, or given up)
+LOOK_TRIES=0  # attempts for LOOK_USER
+LOOK_NEXT=0   # when to look at the foreground user again (uptime)
+LOOK_TURN=    # the turn (NOW) in which the settings provider was asked
+
+# look_json: the value the module writes.
+look_json() {
+	printf '{"android.theme.customization.system_palette":"%s","android.theme.customization.accent_color":"%s","android.theme.customization.theme_style":"TONAL_SPOT","android.theme.customization.color_source":"preset"}\n' \
+		"$LOOK_SEED" "$LOOK_SEED"
+}
+
+# look_user_ok ID: true for an Android user number (digits, 1 to 6 of them).
+look_user_ok() {
+	case $1 in '' | *[!0-9]*) return 1 ;; esac
+	[ "${#1}" -le 6 ]
+}
+
+# look_current_user: the user in the foreground, as ActivityManager says.
+look_current_user() {
+	$TB timeout 5 /system/bin/cmd activity get-current-user 2>/dev/null | tr -d '\r'
+}
+
+# look_get USER: that user's value (empty when unset). Returns 1 if the
+# settings provider does not answer.
+look_get() {
+	_lg_v=$($TB timeout 10 /system/bin/settings --user "$1" get secure "$LOOK_KEY" 2>/dev/null) || return 1
+	[ "$_lg_v" = null ] && _lg_v=
+	printf '%s\n' "$_lg_v"
+}
+
+# look_put USER VALUE
+look_put() {
+	$TB timeout 10 /system/bin/settings --user "$1" put secure "$LOOK_KEY" "$2" >/dev/null 2>&1
+}
+
+# look_want VALUE: "same" (Antumbra's palette already), "write" (no value,
+# or colours from the wallpaper alone) or "keep" (a preset colour, another
+# key, or no JSON object).
+look_want() {
+	[ "$1" = "$(look_json)" ] && {
+		echo same
+		return 0
+	}
+	case $1 in '' | '{}')
+		echo write
+		return 0
+		;;
+	esac
+	case $1 in '{'*'}') ;; *)
+		echo keep
+		return 0
+		;;
+	esac
+	if printf '%s\n' "$1" | grep -q '"android\.theme\.customization\.color_source"[[:space:]]*:[[:space:]]*"preset"'; then
+		echo keep
+		return 0
+	fi
+	_lw_other=$(printf '%s\n' "$1" | grep -o '"[^"]*"[[:space:]]*:' | sed 's/^"\([^"]*\)".*/\1/' |
+		grep -v -x -e android.theme.customization.system_palette -e android.theme.customization.accent_color \
+			-e android.theme.customization.dynamic_color -e android.theme.customization.theme_style \
+			-e android.theme.customization.color_source -e android.theme.customization.color_both \
+			-e android.theme.customization.color_index -e _applied_timestamp)
+	if [ -n "$_lw_other" ]; then echo keep; else echo write; fi
+}
+
+# look_step NOW: every 5 seconds, the foreground user; for a user not yet
+# handled, its value read and, if look_want says so, Antumbra's written.
+# Sets LOOK_TURN when it asked the settings provider. Always returns 0.
+look_step() {
+	[ "$1" -ge "$LOOK_NEXT" ] || return 0
+	LOOK_NEXT=$(($1 + 5))
+	_ls_u=$(look_current_user)
+	look_user_ok "$_ls_u" || return 0
+	[ "$_ls_u" = "$LOOK_DONE" ] && return 0
+	if [ "$_ls_u" != "$LOOK_USER" ]; then
+		LOOK_USER=$_ls_u
+		LOOK_TRIES=0
+	fi
+	LOOK_TRIES=$((LOOK_TRIES + 1))
+	# shellcheck disable=SC2034 # read by service.sh
+	LOOK_TURN=$1
+	if _ls_v=$(look_get "$_ls_u"); then
+		_ls_w=$(look_want "$_ls_v")
+		case $_ls_w in
+		same)
+			LOOK_DONE=$_ls_u
+			log "look: user $_ls_u has Antumbra's palette already"
+			return 0
+			;;
+		keep)
+			LOOK_DONE=$_ls_u
+			log "look: user $_ls_u has a colour or style of its own; kept"
+			return 0
+			;;
+		esac
+		if look_put "$_ls_u" "$(look_json)"; then
+			LOOK_DONE=$_ls_u
+			log "look: Antumbra's palette set for user $_ls_u"
+			return 0
+		fi
+	fi
+	if [ "$LOOK_TRIES" -ge 3 ]; then
+		LOOK_DONE=$_ls_u
+		log "look: the palette could not be set for user $_ls_u (3 tries); left as it is"
+	else
+		LOOK_NEXT=$(($1 + 30))
+	fi
+	return 0
+}
+
 # --- The cell radio ------------------------------------------------------------------
 #
 # The cell radio stays off unless the session chose Phone mode at Start and

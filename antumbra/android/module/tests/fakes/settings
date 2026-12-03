@@ -9,6 +9,29 @@ if [ ! -f $T/framework-up ]; then
 	echo "cmd: Can't find service: settings" >&2
 	exit 20
 fi
+# 'settings --user N get|put secure KEY [VALUE]': one user's Settings.Secure,
+# NAME=VALUE lines in /antumbra-test/secure.N (the look, UI2); writes are
+# logged as "put --user N secure KEY VALUE".
+if [ "${1-}" = --user ]; then
+	u=$2
+	shift 2
+	[ "${2-}" = secure ] || { echo "settings: only 'global' and a user's 'secure' are faked" >&2; exit 1; }
+	f=$T/secure.$u
+	case $1 in
+	get)
+		v=$(grep -F "$3=" "$f" 2>/dev/null | sed -n "s/^$3=//p" | tail -n 1)
+		printf '%s\n' "${v:-null}"
+		;;
+	put)
+		[ -f $T/secure-put-fails ] && exit 1
+		echo "put --user $u secure $3 $4" >>$T/settings.log
+		{ grep -v -F "$3=" "$f" 2>/dev/null; printf '%s=%s\n' "$3" "$4"; } >"$f.new"
+		mv -f "$f.new" "$f"
+		;;
+	*) exit 1 ;;
+	esac
+	exit 0
+fi
 [ "${2-}" = global ] || { echo "settings: only 'global' is faked" >&2; exit 1; }
 lock() {
 	i=0
