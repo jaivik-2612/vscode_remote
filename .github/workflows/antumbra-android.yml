@@ -49,8 +49,13 @@ name: Antumbra Android
 on:
   push:
     branches: [claude/tails-mobile-privacy-os-c71ate]
+    # The test bench's start file (TB1) starts antumbra-testbench.yml only:
+    # a push that changes nothing else does not run this workflow. (GitHub
+    # allows paths or paths-ignore for one event, not both; a '!' pattern
+    # after the pattern it narrows is the same.)
     paths:
       - 'antumbra/android/**'
+      - '!antumbra/android/testbench/start'
       - '.github/workflows/antumbra-android.yml'
   workflow_dispatch:
 

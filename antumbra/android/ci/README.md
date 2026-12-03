@@ -25,6 +25,14 @@ Antumbra Live (`.github/workflows/antumbra-live.yml`) is a workflow of its
 own, started by hand: the virtual phone in a web page, for the owner to use
 (see "Antumbra Live: a virtual phone you can use").
 
+The test bench (`.github/workflows/antumbra-testbench.yml`, TB1) is a
+simpler sibling for testing by hand: a commit to
+`antumbra/android/testbench/start` starts the virtual phone (Android 16 or
+17, with or without the module) in a browser page behind the password
+`ANTUMBRA_TESTBENCH_PASSWORD`, for 10 to 300 minutes, with no privacy check
+and no artifact. That file alone does not start this workflow (a `!`
+pattern in its `paths`). See `../testbench/README.md`.
+
 `sdk-install.sh` installs the pinned NDK, platform 36 and build tools
 36.0.0 when the runner lacks them, and checks each afterwards. It answers
 sdkmanager's licence prompts with `yes`, whose SIGPIPE when sdkmanager exits
