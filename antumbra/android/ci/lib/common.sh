@@ -1077,6 +1077,12 @@ collect_evidence() {
 	as_tor_cat "$RT/run/status.json" >"$LOGS/$SCEN-module-status.json"
 	ash 'dumpsys connectivity' 2>/dev/null | head -n 400 >"$LOGS/$SCEN-connectivity.txt"
 	ash 'dumpsys user' 2>/dev/null | head -n 200 >"$LOGS/$SCEN-users.txt"
+	# MOD15 (CI16): the dumps the module's call record reads, as Android
+	# prints them, so its parsers can be checked against the real layout.
+	# The emulator has no calls and a simulated SIM, so they hold no one's
+	# numbers. Exit status at the end, as the module's own end lines need it.
+	{ ash 'dumpsys telecom; echo "# exit=$?"'; } 2>/dev/null | head -c 400000 >"$LOGS/$SCEN-dumpsys-telecom.txt"
+	{ ash 'dumpsys telephony.registry; echo "# exit=$?"'; } 2>/dev/null | head -c 400000 >"$LOGS/$SCEN-dumpsys-registry.txt"
 	fetch_status "$SDIR/filter-status.json"
 	netfilter_counters
 }
