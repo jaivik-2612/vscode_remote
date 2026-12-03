@@ -297,8 +297,9 @@ module_word() {
 # emulator should show, as a check level. fail unless it starts with
 # exactly the parts run 21 (af748d0) printed and nothing before them: no
 # call in this boot ("telecom=0 0 - - 0"; on Android 17, from API 37, the
-# module reads calls with telecom_state17, MOD15, whose two more words, the
-# zone and the dump's end time, are "- -" with no call), both phones idle with the radio
+# module reads calls with telecom_state17, MOD15, whose two more words are
+# the zone, "-" with no call, and the readable dump's end time in seconds,
+# ten digits, or "-"), both phones idle with the radio
 # on or off ("registry=0 0 on" or "0 0 off"), an IMS word ("ims=cell",
 # "wifi", "registered" or "none"); anything else there (another line
 # before it, "unreadable", "u" for a call it could not classify, a
@@ -306,10 +307,11 @@ module_word() {
 # not "; phone=yes" (the phone process found, not yet printed on CI); ok
 # otherwise.
 module_parsers_level() {
-	local known='^telecom=0 0 - - 0( - -)?; registry=0 0 (on|off); ims=(cell|wifi|registered|none)((;|'$'\n'').*)?$'
+	local known='^telecom=0 0 - - 0( - (-|[0-9]{10}))?; registry=0 0 (on|off); ims=(cell|wifi|registered|none)((;|'$'\n'').*)?$'
 	if ! [[ $1 =~ $known ]]; then
 		echo fail
-	elif [ "${BASH_REMATCH[4]}" = '; phone=yes' ]; then
+	# Group 5 is what follows the IMS word; a new group in 'known' renumbers it.
+	elif [ "${BASH_REMATCH[5]}" = '; phone=yes' ]; then
 		echo ok
 	else
 		echo warn

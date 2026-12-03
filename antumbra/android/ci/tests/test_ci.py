@@ -1293,11 +1293,14 @@ class ModuleParsersTest(unittest.TestCase):
     def test_android_17_line(self):
         # From API 37 the probe reads calls with telecom_state17 (MOD15), whose
         # two more words are "- -" with no call (run 54's real dump).
+        # On the device the last word is the dump's end time (run 56).
         line = "telecom=0 0 - - 0 - -; registry=0 0 on; ims=none; phone=yes"
         self.assertEqual(self.level(line), "ok")
+        self.assertEqual(self.level(line.replace("- -;", "- 1796306448;")), "ok")
         self.assertEqual(self.level(line.replace("; phone=yes", "")), "warn")
-        for bad in ("0 0 - - 0 - 5", "0 0 - - 0 1700000000 -", "0 0 - - 0 -", "0 0 - - 0 - - -",
-                    "0 0 u - 0 - -", "1 1 o 1 0 - -"):
+        for bad in ("0 0 - - 0 - 5", "0 0 - - 0 - 17963064480", "0 0 - - 0 1700000000 -",
+                    "0 0 - - 0 1700000000 1796306448", "0 0 - - 0 -", "0 0 - - 0 - - -",
+                    "0 0 u - 0 - -", "1 1 o 1 0 - 1796306448"):
             out = line.replace("0 0 - - 0 - -", bad)
             self.assertEqual(self.level(out), "fail", out)
 
