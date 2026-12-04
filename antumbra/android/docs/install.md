@@ -73,7 +73,7 @@ checked:
 
 | File | From | Check |
 |---|---|---|
-| `lineage-24.0-<date>-nightly-hotdog-signed.zip`, and the same build's `boot.img`, `dtbo.img`, `vbmeta.img`, `recovery.img` | https://download.lineageos.org/devices/hotdog/builds | the SHA-256 the page lists (also in https://download.lineageos.org/api/v2/devices/hotdog/builds); keep a copy, since LineageOS keeps only the last few builds |
+| `lineage-24.0-<date>-nightly-hotdog-signed.zip`, and the same build's `boot.img`, `dtbo.img`, `vbmeta.img`, `recovery.img` | https://download.lineageos.org/devices/hotdog/builds | the SHA-256 the page lists (also in https://download.lineageos.org/api/v2/devices/hotdog/builds); keep a copy, since LineageOS keeps only the last few builds. The weekly *Antumbra LineageOS check* (REL1, `antumbra/android/release/README.md`) mirrors the newest 24.0 build it has checked as the Actions artifact `antumbra-lineage-mirror-<run number>` (the zip, these images, `build-manifest.xml` and `SHA256SUMS`, 90 days); its `report.json` and `summary.md` in `antumbra-lineage-<run number>` list the same SHA-256 values |
 | Magisk v31.0 APK | https://github.com/topjohnwu/Magisk/releases/tag/v31.0 | SHA-256 to be recorded when it is staged (W15); not another version |
 | `antumbra-module-<version>.zip` | Antumbra's release | its SHA-256 and signature; keep an unpacked copy on the computer: section 9 needs its `bin/arm64-v8a/tor` |
 | Welcome APK, the build decision D9 chose (release or testOnly, section 8) | Antumbra's release | its SHA-256 and signature |

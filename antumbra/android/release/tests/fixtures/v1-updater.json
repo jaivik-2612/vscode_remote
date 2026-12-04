@@ -1,0 +1,5 @@
+{"response": [
+  {"datetime": 1795759793, "filename": "lineage-24.0-20261127-nightly-hotdog-signed.zip", "id": "2024112720241127202411272024112720241127202411272024112720241127", "romtype": "nightly", "size": 1237576818, "url": "https://mirrorbits.lineageos.org/full/hotdog/20261127/lineage-24.0-20261127-nightly-hotdog-signed.zip", "version": "24.0"},
+  {"datetime": 1795132918, "filename": "lineage-24.0-20261120-nightly-hotdog-signed.zip", "id": "2024112020241120202411202024112020241120202411202024112020241120", "romtype": "nightly", "size": 1237362038, "url": "https://mirrorbits.lineageos.org/full/hotdog/20261120/lineage-24.0-20261120-nightly-hotdog-signed.zip", "version": "24.0"},
+  {"datetime": 1791515280, "filename": "lineage-23.2-20261009-nightly-hotdog-signed.zip", "id": "2024100920241009202410092024100920241009202410092024100920241009", "romtype": "nightly", "size": 1178098735, "url": "https://mirrorbits.lineageos.org/full/hotdog/20261009/lineage-23.2-20261009-nightly-hotdog-signed.zip", "version": "23.2"}
+]}
