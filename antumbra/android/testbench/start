@@ -1,0 +1,12 @@
+# The Antumbra test bench (README.md next to this file). Committing a change
+# to this file on the Antumbra branch starts one session: the virtual phone
+# in your web browser. Change any value (or only this line's date) and commit.
+#
+# minutes  how long the phone is yours once it is ready: 10 to 300 (default 60)
+# android  16 or 17
+# module   yes: Antumbra's module and Welcome on the phone; no: plain Android
+#
+# Last start: 2026-12-03 (owner asked for a session)
+minutes=60
+android=16
+module=yes
