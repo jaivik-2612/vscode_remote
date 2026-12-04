@@ -77,7 +77,9 @@
 #                             item and never dials. The menu is closed and the long-press
 #                             setting put back afterwards, also after a failure
 #                             ('clear-power-menu-test'), and Welcome must be in front and
-#                             still locked.
+#                             still locked. Android's own fallback menu (package android,
+#                             shown when no SystemUI is there) is closed the same way and
+#                             fails the check: it has no item that opens the dial pad.
 #   clear-power-menu-test     Undo what check-power-menu may leave: the power menu closed
 #                             (Back, then the screen off and on), power_button_long_press as
 #                             it was. Checks both.
@@ -234,6 +236,13 @@
 #                             device has restarted (the boot id changes).
 #   remove                    Clear the test hook, remove the test device owner (testOnly
 #                             builds only) and the app.
+#
+# ANTUMBRA_CI_NO_ROLE_APPS=1 (set by emulator-antumbra.sh only on the
+# Automated Test Device image, which has no dialer and no messaging app):
+# while the device shows no default phone or SMS app, check-app-grants
+# checks phone state only as not granted, and check-carrier and
+# check-live-list are not judged (exit status 3): Welcome then sets no
+# phone state and refuses no app, by design.
 #
 # Needs adb and python3 on the host. Exit status 0 means every check passed.
 
@@ -944,8 +953,22 @@ for n in root.iter("node"):
 # The power menu in a dump (XML on stdin): SystemUI's "Power off",
 # "Restart", or "Power" when the menu groups those two under one item. Its
 # "Emergency" alone is not enough: the keyguard's bouncer has a SystemUI
-# button with that label too (lockscreen_emergency_call).
-power_menu_in() { find_text com.android.systemui "Power off" Restart Power | grep -q .; }
+# button with that label too (lockscreen_emergency_call). Android's own
+# fallback menu counts too (legacy_menu_in), so that it is closed like
+# SystemUI's.
+power_menu_in() {
+    local xml
+    xml=$(cat)
+    find_text com.android.systemui "Power off" Restart Power <<<"$xml" | grep -q . || legacy_menu_in <<<"$xml"
+}
+
+# Android's fallback power menu in a dump (XML on stdin): with no SystemUI
+# to show the menu (none running, or none on the image, as on the
+# Automated Test Device image), system_server shows LegacyGlobalActions,
+# whose items are in package "android". It has no item that opens the
+# emergency dial pad (its Emergency item, only while the emergency
+# affordance is on, calls at once), so it never counts as WEL12 passing.
+legacy_menu_in() { find_text android "Power off" Restart Power | grep -q .; }
 
 # A global setting's value ("null" when unset).
 setting() { sh_ settings get global "$1"; }
@@ -1033,7 +1056,7 @@ clear_power_menu_test() {
 # that the menu this check opens has no item that calls at once; it
 # changes no emergency setting and never presses the item.
 cmd_check_power_menu() {
-    local shot='' wait=15 xy='' menu='' xml try saved state
+    local shot='' wait=15 xy='' menu='' legacy='' xml try saved state
     while [ $# -gt 0 ]; do
         case "$1" in
             --screenshot) shot=$2; shift ;;
@@ -1077,6 +1100,8 @@ cmd_check_power_menu() {
             xml=$(dump_ui || true)
             if power_menu_in <<<"$xml"; then
                 menu=1
+                # Android's fallback menu: never its items (see legacy_menu_in).
+                if legacy_menu_in <<<"$xml"; then legacy=1; break; fi
                 xy=$(find_text com.android.systemui Emergency <<<"$xml")
                 [ -z "$xy" ] || break
             fi
@@ -1100,6 +1125,7 @@ cmd_check_power_menu() {
     [ "$(lock_state)" = LOCKED ] || die "Welcome's lock task ended during the power menu check (lock task: $(lock_state))"
     calls_idle || die "a call is in progress after the power menu check"
     [ -n "$menu" ] || die "the power menu did not open in Welcome's lock task within ${wait} s (twice)"
+    [ -z "$legacy" ] || die "the power menu that opened is Android's fallback (LegacyGlobalActions, package android: SystemUI is not there to show its own), which has no item that opens the emergency dial pad"
     [ -n "$xy" ] || die "the power menu opened in Welcome's lock task but did not show an Emergency item within ${wait} s"
     state=$(affordance_state)
     [ "$state" = off ] || die "the emergency affordance came on during the check ($state): the Emergency item seen may have been the one that calls at once"
@@ -1159,6 +1185,19 @@ live_call() {
 # get-role-holders' joins several with ';'); nothing when there is none.
 role_holder() { sh_ cmd role get-role-holders --user 0 "android.app.role.$1" 2>/dev/null | tr ';' '\n' | sed -n 1p || true; }
 
+# no_role_apps: true when the CI driver says this image has no default
+# phone or SMS app (ANTUMBRA_CI_NO_ROLE_APPS=1, which emulator-antumbra.sh
+# sets only on the Automated Test Device image, built without a dialer or a
+# messaging app) and the device still shows none. Welcome then sets no
+# phone state and refuses no app, by design (AppRules: calls come first),
+# so WEL9's phone-state and MOD10's and the carrier's refusals cannot be
+# judged there. Anywhere else a missing default app stays a failure.
+no_role_apps() {
+    [ "${ANTUMBRA_CI_NO_ROLE_APPS:-}" = 1 ] || return 1
+    [ -z "$(role_holder DIALER)" ] || [ -z "$(role_holder SMS)" ]
+}
+NO_ROLES_WHY="not judged on aosp_atd: the image has no default phone or SMS app (no dialer, no messaging app), so Welcome refuses no app and sets no phone state, by design"
+
 # live_empty: root's last word, the empty list (the module would send none
 # on the emulator, whose SIM gives no app carrier privileges).
 live_empty() { live_call -- --extra v:i:1 --extra packages:s: --extra at:l:1; }
@@ -1182,6 +1221,10 @@ cmd_check_live_list() {
     dialer=$(role_holder DIALER)
     sms=$(role_holder SMS)
     if [ -z "$dialer" ] || [ -z "$sms" ]; then
+        if no_role_apps; then
+            say "check-live-list: $NO_ROLES_WHY; nothing was installed or given"
+            exit 3
+        fi
         die "check-live-list: the default phone or SMS app could not be read (Welcome then refuses nothing)"
     fi
     problems=()
@@ -2048,18 +2091,28 @@ app_state() { sh_ dumpsys package "$1" | python3 -I -c "$APP_STATE_PY" "$1"; }
 # holds. Every value must carry POLICY_FIXED: a denial the person made, or
 # Android's default, is not Welcome's policy.
 grants_problems() {
-    local pkg=$1 level=$2 state p want got
+    local pkg=$1 level=$2 state p want got noroles=''
     state=$(app_state "$pkg")
     if ! grep -qx 'state installed=true hidden=false' <<<"$state"; then
         echo "$pkg is not installed and visible ($(grep '^state' <<<"$state" || echo 'not listed'))"
         return 0
     fi
+    ! no_role_apps || noroles=1
     for p in ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION ACCESS_BACKGROUND_LOCATION READ_PHONE_STATE READ_PHONE_NUMBERS; do
         case $p:$level in
             ACCESS_COARSE_LOCATION:approximate | ACCESS_COARSE_LOCATION:precise | ACCESS_FINE_LOCATION:precise) want=true ;;
             *) want=false ;;
         esac
         got=$(grep "^android.permission.$p " <<<"$state" | cut -d ' ' -f 2- || true)
+        # No default phone or SMS app on this image (no_role_apps): Welcome
+        # sets no phone state, so only "not granted" (Android's default) is judged.
+        if [ -n "$noroles" ] && [[ $p == READ_PHONE_* ]]; then
+            case $got in
+                'granted=false fixed='*) ;;
+                *) echo "$pkg: $p ${got:-not listed}, expected granted=false (no default phone or SMS app on this image: Welcome sets no phone state)" ;;
+            esac
+            continue
+        fi
         [ "$got" = "granted=$want fixed=yes" ] || echo "$pkg: $p ${got:-not listed}, expected granted=$want with POLICY_FIXED"
     done
 }
@@ -2086,6 +2139,14 @@ cmd_check_app_grants() {
         [ $SECONDS -lt "$end" ] || die "check-app-grants: $(tr '\n' ';' <<<"$out")"
         sleep 3
     done
+    if no_role_apps; then
+        for spec in "${specs[@]}"; do
+            read -r level pkg <<<"$spec"
+            say "$pkg: $([ "$level" = denied ] && echo "no location" || echo "location $level") with POLICY_FIXED; phone state not granted (Android's default)"
+        done
+        say "check-app-grants: each app's location as Welcome's policy sets it; phone state $NO_ROLES_WHY (only 'not granted' checked)"
+        return 0
+    fi
     for spec in "${specs[@]}"; do
         read -r level pkg <<<"$spec"
         say "$pkg: $([ "$level" = denied ] && echo "no location" || echo "location $level"), phone state denied, each with POLICY_FIXED"
@@ -2151,6 +2212,10 @@ cmd_check_carrier() {
     # Nothing is changed before these hold.
     [ "$(sh_ id -u)" = 0 ] || die "check-carrier needs adb as root ('adb root')"
     calls_idle || die "a call is in progress; the carrier configuration is not changed"
+    if no_role_apps; then
+        say "check-carrier: $NO_ROLES_WHY; nothing was installed or changed"
+        exit 3
+    fi
     # Android takes certificates only from a carrier's own configuration
     # (CarrierPrivilegesTracker: isConfigForIdentifiedCarrier), and so does Welcome.
     case $(sh_ cmd phone cc get-value -s 0 carrier_config_applied_bool 2>&1 || true) in

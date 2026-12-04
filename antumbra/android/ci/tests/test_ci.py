@@ -1269,6 +1269,90 @@ class WifiCallingLevelTest(unittest.TestCase):
             self.assertNotIn(word, body)
 
 
+class AtdImageTest(unittest.TestCase):
+    """emulator-antumbra.sh on the Automated Test Device image (the Android
+    17 job, built without SystemUI, Settings, a dialer or a messaging app):
+    atd_lacks, atd_roles and the checks that use them, cut out and run in
+    bash with a fake device. A check is "not judged on aosp_atd" only on
+    that image and only when the device really lacks the piece; on any
+    other image, or with an unreadable package list, nothing changes."""
+
+    def fn(self, name):
+        text = read(os.path.join(CI, "emulator-antumbra.sh"))
+        start = text.index("\n" + name + "() {") + 1
+        end = text.index("\n}\n", start) + 3 if not text[start:].split("\n", 1)[0].endswith("}") else text.index("\n", start) + 1
+        return text[start:end]
+
+    def run_fns(self, image, packages, body, roles=("com.android.dialer", "com.android.messaging")):
+        logs = tempfile.mkdtemp()
+        self.addCleanup(lambda: [os.unlink(os.path.join(logs, f)) for f in os.listdir(logs)] and None or os.rmdir(logs))
+        fake = ('ash() { case "$1" in'
+                ' "pm list packages") printf "%s" "$FAKE_PKGS" ;;'
+                ' *role.DIALER) echo "$FAKE_DIALER" ;;'
+                ' *role.SMS) echo "$FAKE_SMS" ;;'
+                ' *) return 0 ;; esac; }; '
+                'say() { :; }; check() { echo "check $*"; }; ')
+        env = dict(os.environ, ANTUMBRA_CI_IMAGE=image, LOGS=logs, SCEN="antumbra",
+                   FAKE_PKGS="".join("package:%s\n" % p for p in packages),
+                   FAKE_DIALER=roles[0], FAKE_SMS=roles[1])
+        env.pop("ANTUMBRA_CI_NO_ROLE_APPS", None)
+        code = "ATD_PACKAGES=\n" + "".join(self.fn(f) for f in ("atd_image", "atd_lacks", "atd_roles"))
+        return subprocess.run(["bash", "-c", fake + code + body], capture_output=True, text=True, env=env)
+
+    ATD = "android-37.0;aosp_atd;x86_64"
+    FULL = ("android", "com.android.systemui", "com.android.settings", "com.android.phone")
+
+    def test_lacks_only_on_the_atd_image(self):
+        slim = ("android", "com.android.phone")
+        self.assertEqual(self.run_fns(self.ATD, slim, "atd_lacks com.android.systemui").returncode, 0)
+        self.assertNotEqual(self.run_fns(self.ATD, self.FULL, "atd_lacks com.android.systemui").returncode, 0)
+        for image in ("android-36;default;x86_64", "android-36.1;google_apis;x86_64", ""):
+            self.assertNotEqual(self.run_fns(image, slim, "atd_lacks com.android.systemui").returncode, 0, image)
+        # An unreadable or empty package list lacks nothing: the check is judged.
+        self.assertNotEqual(self.run_fns(self.ATD, (), "atd_lacks com.android.systemui").returncode, 0)
+
+    def test_roles_only_on_the_atd_image(self):
+        body = 'atd_roles; echo "roles=${ANTUMBRA_CI_NO_ROLE_APPS:-}"'
+        self.assertEqual(self.run_fns(self.ATD, self.FULL, body, ("", "")).stdout.strip(), "roles=1")
+        self.assertEqual(self.run_fns(self.ATD, self.FULL, body, ("com.android.dialer", "")).stdout.strip(), "roles=1")
+        self.assertEqual(self.run_fns(self.ATD, self.FULL, body).stdout.strip(), "roles=")
+        self.assertEqual(self.run_fns("android-36;default;x86_64", self.FULL, body, ("", "")).stdout.strip(), "roles=")
+
+    def test_power_menu_not_judged_without_systemui(self):
+        body = self.fn("welcome_power_menu") + "welcome_power_menu"
+        r = self.run_fns(self.ATD, ("android", "com.android.phone"), body)
+        self.assertEqual(r.stdout.splitlines(), [
+            "check welcome_power_menu_emergency warn not judged on aosp_atd: the image has no SystemUI, so the power menu is"
+            " Android's fallback, which has no emergency dial pad item (the emergency dialer itself: welcome_emergency_dialer)"])
+        # With SystemUI, or on another image, the check runs (here: the fake timeout fails it).
+        for image, pkgs in ((self.ATD, self.FULL), ("android-36;default;x86_64", ("android",))):
+            r = self.run_fns(image, pkgs, 'timeout() { return 1; }; screenshot() { :; }; wake_screen() { :; };'
+                             ' ui_wait() { return 0; }; SHOTS=/nonexistent; ' + body)
+            self.assertNotIn("not judged", r.stdout, image)
+            self.assertIn("check welcome_power_menu_emergency warn", r.stdout, image)
+
+    def test_wifi_calling_without_settings(self):
+        body = ('ims_props() { echo "0 0 -"; }; wifi_calling_level() { ' + self.fn("wifi_calling_level").split("{", 1)[1]
+                + 'IMS_PROPS_BEFORE="- - -"; ' + self.fn("wifi_calling_off") + "wifi_calling_off")
+        r = self.run_fns(self.ATD, ("android", "com.android.phone"), body)
+        self.assertEqual(len(r.stdout.splitlines()), 1)
+        self.assertTrue(r.stdout.startswith("check wifi_calling_off warn not judged on aosp_atd: the image has no Settings app"), r.stdout)
+        # Properties that are wrong still say so, not "not judged".
+        r = self.run_fns(self.ATD, ("android",), body.replace('echo "0 0 -"', 'echo "1 0 -"'))
+        self.assertTrue(r.stdout.startswith("check wifi_calling_off warn properties wfc vt volte"), r.stdout)
+
+    def test_called_once_after_the_device_facts(self):
+        text = read(os.path.join(CI, "emulator-antumbra.sh"))
+        self.assertIn("\ndevice_info\natd_roles\nIMS_PROPS_BEFORE=$(ims_props)\n", text)
+        # "not judged on aosp_atd" only in these steps, each behind atd_lacks
+        # or welcome-adb.sh's own word (exit status 3, read from its log).
+        code = [l for l in text.splitlines() if "not judged on aosp_atd" in l and not l.lstrip().startswith("#")]
+        self.assertEqual(len(code), 4, code)
+        for name in ("wifi_calling_off", "welcome_power_menu"):
+            self.assertIn("if atd_lacks com.android.", self.fn(name))
+        self.assertIn("elif [ \"$rc\" = 3 ] && grep -q 'not judged on aosp_atd' \"$log\"; then", self.fn("welcome_live_list"))
+
+
 class ModuleParsersTest(unittest.TestCase):
     """emulator-antumbra.sh's module_parsers_level, cut out of the script and
     run in bash: the parts run 21 printed fail unless exactly as expected;
@@ -2031,7 +2115,7 @@ class Mod10EmulatorTest(unittest.TestCase):
         self.assertEqual(self.bash(self.fn("mod10_level") + "mod10_level").stdout.strip(), "warn")
         code = "".join(self.fn(f) for f in self.MOD10)
         checks = [l.strip() for l in code.splitlines() if re.search(r"(^|[;{(|&)]\s*)check ", l.strip())]
-        self.assertEqual(len(checks), 6)
+        self.assertEqual(len(checks), 7)
         for l in checks:
             self.assertRegex(l, r'check (welcome_live_list|ph3_snapshot) (ok|"\$\(mod10_level\)")( |$)', l)
         for word in ("abort", " fail ", "FAILED=1", "exit "):

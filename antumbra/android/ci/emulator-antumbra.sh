@@ -15,7 +15,10 @@
 #   1. adb root; device facts; tcpdump inside the guest on every interface
 #      (lib/common.sh, guest_capture_start: Wi-Fi leaves by a path the
 #      emulator's capture does not see); a clock marker for the leak
-#      analyser.
+#      analyser. On the aosp_atd image (the Android 17 job), which has no
+#      SystemUI, Settings, dialer or messaging app, the checks that need
+#      one of them say "not judged on aosp_atd" (see "The Automated Test
+#      Device image" below).
 #   2. Airplane mode on and wait until Android has no network. Plain
 #      Android's own traffic stops here, so nothing is sent close to the
 #      moment the firewall is armed.
@@ -201,6 +204,47 @@ SERVICE_PIDS=
 # events and the evidence at the end are lib/common.sh's ("The Antumbra
 # session"), shared with the app lab (emulator-apps.sh).
 
+# --- The Automated Test Device image (the Android 17 job) ------------------------
+#
+# aosp_atd is built without SystemUI, Settings, a launcher, a dialer and a
+# messaging app (device/generic/goldfish's sdk_slim products inherit
+# neither handheld_system_ext.mk nor telephony_product.mk). A check that
+# needs one of them says "not judged on aosp_atd: ..." only when the device
+# really lacks it, so that every other failure stays visible; on any other
+# image (the Android 16 jobs) none of this is ever true and nothing changes.
+ATD_PACKAGES=
+
+atd_image() { case ";${ANTUMBRA_CI_IMAGE:-};" in *';aosp_atd;'*) return 0 ;; esac; return 1; }
+
+# atd_lacks PKG: on aosp_atd, PKG is not installed. The device's package
+# list is read once (kept in logs/<scenario>-packages.txt); an unreadable
+# or empty list means nothing is lacking, so the check is judged as usual.
+atd_lacks() {
+	atd_image || return 1
+	if [ -z "$ATD_PACKAGES" ]; then
+		ATD_PACKAGES=$(ash 'pm list packages' | sed -n 's/^package://p')
+		[ -z "$ATD_PACKAGES" ] || printf '%s\n' "$ATD_PACKAGES" | sort >"$LOGS/$SCEN-packages.txt"
+	fi
+	[ -n "$ATD_PACKAGES" ] && ! grep -qxF "$1" <<<"$ATD_PACKAGES"
+}
+
+# atd_roles: on aosp_atd with no default phone or SMS app ('cmd role'
+# read, and empty), welcome-adb.sh is told so (ANTUMBRA_CI_NO_ROLE_APPS=1):
+# Welcome then sets no phone state and refuses no app, by design, and
+# WEL9's phone-state part, the carrier checks and MOD10's live list say
+# "not judged on aosp_atd". welcome-adb.sh reads the roles again at each
+# check.
+atd_roles() {
+	local dialer sms
+	atd_image || return 0
+	dialer=$(ash 'cmd role get-role-holders --user 0 android.app.role.DIALER') || return 0
+	sms=$(ash 'cmd role get-role-holders --user 0 android.app.role.SMS') || return 0
+	if [ -z "$dialer" ] || [ -z "$sms" ]; then
+		export ANTUMBRA_CI_NO_ROLE_APPS=1
+		say "aosp_atd: default phone app '${dialer:-none}', default SMS app '${sms:-none}': WEL9's phone state, the carrier checks and MOD10's live list are not judged"
+	fi
+}
+
 # --- Steps -----------------------------------------------------------------------
 
 # welcome_emergency: before Start, with Welcome in its lock task, the
@@ -242,6 +286,14 @@ welcome_emergency() {
 # CI once (then make it fail).
 welcome_power_menu() {
 	local log=$LOGS/$SCEN-welcome-power-menu.txt
+	# No SystemUI: a long press on power opens Android's fallback menu,
+	# which has no item that opens the emergency dial pad (and stayed open
+	# over Welcome in runs 51 to 57, unseen, so that every WEL10 check
+	# before Start found neither screen).
+	if atd_lacks com.android.systemui; then
+		check welcome_power_menu_emergency warn "not judged on aosp_atd: the image has no SystemUI, so the power menu is Android's fallback, which has no emergency dial pad item (the emergency dialer itself: welcome_emergency_dialer)"
+		return 0
+	fi
 	if timeout 240 bash "$WELCOME_ADB" -s "$ANTUMBRA_SERIAL" check-power-menu \
 		--screenshot "$SHOTS/$SCEN-welcome-power-menu.png" >"$log" 2>&1; then
 		check welcome_power_menu_emergency ok "$(tail -n 1 "$log")"
@@ -351,6 +403,8 @@ welcome_live_list() {
 		>"$log" 2>&1 </dev/null || rc=$?
 	if [ "$rc" = 0 ]; then
 		check welcome_live_list ok "$(tail -n 1 "$log")"
+	elif [ "$rc" = 3 ] && grep -q 'not judged on aosp_atd' "$log"; then
+		check welcome_live_list "$(mod10_level)" "$(grep -m 1 -o 'not judged on aosp_atd.*' "$log")"
 	else
 		check welcome_live_list "$(mod10_level)" "$(grep -v '^$' "$log" | tail -n 3 | tr '\n' ';')"
 	fi
@@ -437,10 +491,21 @@ ims_props() {
 # SIM's page). wifi_calling_level judges them. A warning until it has
 # passed on CI once (then make it fail).
 wifi_calling_off() {
-	local props platform xml screen
+	local props platform xml screen why
 	props=$(ims_props)
 	platform=$(ASH_TIMEOUT=30 ash 'dumpsys -t 10 activity service com.android.phone/com.android.phone.TelephonyDebugService 2>/dev/null' |
 		grep -o -E 'is(Wfc|Vt)EnabledByPlatform = [a-z]+' | sort -u | tr '\n' ';' | sed 's/;$//')
+	# aosp_atd has no Settings app: the screen is not there to read. The
+	# properties and the phone process are judged all the same, and only
+	# when they pass is the check "not judged" rather than their warning.
+	if atd_lacks com.android.settings; then
+		why="properties wfc vt volte before the module: $IMS_PROPS_BEFORE, after: $props; Android: ${platform:-no IMS service, nothing printed}"
+		if [ "$(wifi_calling_level "$IMS_PROPS_BEFORE" "$props" "$platform" none)" = ok ]; then
+			why="not judged on aosp_atd: the image has no Settings app, so its Wi-Fi calling screen cannot be read; $why (as they should be)"
+		fi
+		check wifi_calling_off warn "$why; Settings' Wi-Fi calling screen: not on this image"
+		return 0
+	fi
 	wake_screen
 	ash 'am start -W -a android.settings.WIFI_CALLING_SETTINGS' >/dev/null 2>&1
 	sleep 3
@@ -917,7 +982,7 @@ wel9_carrier() {
 	2) check welcome_carrier_trigger "$(wel9_level)" "not run: WEL9's time was used up"
 		check welcome_carrier_refused "$(wel9_level)" "not run: WEL9's time was used up"
 		return 0 ;;
-	3) line=$(grep -m 1 -o 'not judged: .*' "$log" || true)
+	3) line=$(grep -m 1 -o 'not judged\( on aosp_atd\)\{0,1\}: .*' "$log" || true)
 		check welcome_carrier_trigger "$(wel9_level)" "${line:-not judged}"
 		check welcome_carrier_refused "$(wel9_level)" "${line:-not judged}"
 		return 0 ;;
@@ -1311,6 +1376,7 @@ wait_device 60
 [ "$(ash 'id -u')" = 0 ] || abort adb_root "adb root did not give a root shell"
 check adb_root ok
 device_info
+atd_roles
 IMS_PROPS_BEFORE=$(ims_props)
 WLAN_MAC_BEFORE=$(ash 'cat /sys/class/net/wlan0/address' 2>/dev/null)
 guest_capture_start fail

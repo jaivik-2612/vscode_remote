@@ -627,14 +627,17 @@ rm -f "$work/front"
 #    off, the power menu opened with a long press, its Emergency item seen
 #    and never pressed, no emergency setting changed, the menu closed and
 #    the long-press setting put back, whatever happened.
-menu() { # [with-emergency]: the power menu's nodes, as SystemUI's dialog shows them
+menu() { # [with-emergency|legacy]: the power menu's nodes, as SystemUI's dialog shows them
+    local p=com.android.systemui
+    # legacy: Android's fallback menu (LegacyGlobalActions, no SystemUI), in package android.
+    [ "${1:-}" != legacy ] || p=android
     {
         echo '<?xml version="1.0"?><hierarchy>'
         if [ "${1:-}" = with-emergency ]; then
             printf '<node text="Emergency" resource-id="android:id/message" package="com.android.systemui" bounds="[100,800][400,900]" />\n'
         fi
-        printf '<node text="Power off" resource-id="android:id/message" package="com.android.systemui" bounds="[500,800][800,900]" />\n'
-        printf '<node text="Restart" resource-id="android:id/message" package="com.android.systemui" bounds="[100,1000][400,1100]" />\n'
+        printf '<node text="Power off" resource-id="android:id/message" package="%s" bounds="[500,800][800,900]" />\n' "$p"
+        printf '<node text="Restart" resource-id="android:id/message" package="%s" bounds="[100,1000][400,1100]" />\n' "$p"
         echo '</hierarchy>'
     } >"$work/ui-powermenu.xml"
 }
@@ -741,6 +744,20 @@ if "$script" check-power-menu --wait 1 2>"$work/err"; then bad "check-power-menu
         [ ! -e "$work/longsave" ] && never_dials &&
         pass "check-power-menu fails when the menu stays open, and still restores the long press" ||
         bad "check-power-menu, menu stays open: $(cat "$work/err"); log: $(cat "$work/log")"
+fi
+# Android's fallback menu (no SystemUI, as on the Automated Test Device
+# image): seen and closed like SystemUI's, so that Welcome is in front
+# again, and a failure, after one long press: it has no item that opens
+# the dial pad.
+powermenu
+menu legacy
+if "$script" check-power-menu --wait 1 2>"$work/err"; then bad "check-power-menu passed with Android's fallback menu"; else
+    grep -qF "is Android's fallback (LegacyGlobalActions" "$work/err" &&
+        [ "$(grep -c 'input keyevent --longpress KEYCODE_POWER' "$work/log")" = 1 ] &&
+        [ "$(at 'input keyevent --longpress')" -lt "$(at 'input keyevent KEYCODE_BACK')" ] &&
+        reset_ok null && [ "$(cat "$work/front")" = welcome ] && never_dials &&
+        pass "check-power-menu closes Android's fallback menu and fails on it" ||
+        bad "check-power-menu, fallback menu: $(cat "$work/err"); log: $(cat "$work/log")"
 fi
 # Refused before anything is changed: the emergency affordance forced or
 # needed here, or unreadable (the item would call at once), no lock task,
@@ -1693,6 +1710,70 @@ echo x >"$work/ccvalue"
     bad "clear-carrier-test: $(cat "$work/err")"
 wel9_reset
 
+# The Automated Test Device image (ANTUMBRA_CI_NO_ROLE_APPS=1 from the CI
+# driver) with no default phone or SMS app: Welcome sets no phone state and
+# refuses no app, by design. check-app-grants then judges phone state only
+# as not granted, location as always; check-carrier is not judged (status
+# 3) and changes nothing. With a default app on the device, or without the
+# CI's word, everything is judged as before.
+noroles_grants() { # phone state as Android's default: not granted, no POLICY_FIXED
+    grants_ok
+    for p in $P1 $P2 $P3; do
+        for q in READ_PHONE_STATE READ_PHONE_NUMBERS; do
+            fault "$p" "$q" "android.permission.$q: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]"
+        done
+    done
+}
+noroles_grants
+if ANTUMBRA_CI_NO_ROLE_APPS=1 grants 2>"$work/err"; then
+    grep -qF "$P1: location precise with POLICY_FIXED; phone state not granted" "$work/err" &&
+        grep -qF 'not judged on aosp_atd: the image has no default phone or SMS app' "$work/err" &&
+        pass "check-app-grants on a role-less image: location judged, phone state only as not granted" ||
+        bad "check-app-grants, no default apps: $(cat "$work/err")"
+else
+    bad "check-app-grants failed on a role-less image: $(cat "$work/err")"
+fi
+noroles_grants
+fault $P3 READ_PHONE_STATE 'android.permission.READ_PHONE_STATE: granted=true, flags=[ USER_SET]'
+if ANTUMBRA_CI_NO_ROLE_APPS=1 grants 2>"$work/err"; then bad "check-app-grants passed with phone state granted on a role-less image"; else
+    grep -qF "$P3: READ_PHONE_STATE granted=true fixed=no, expected granted=false (no default phone or SMS app" "$work/err" &&
+        pass "check-app-grants on a role-less image still fails phone state granted" || bad "check-app-grants, role-less, granted: $(cat "$work/err")"
+fi
+noroles_grants
+fault $P2 ACCESS_FINE_LOCATION 'android.permission.ACCESS_FINE_LOCATION: granted=true, flags=[ POLICY_FIXED]'
+if ANTUMBRA_CI_NO_ROLE_APPS=1 grants 2>"$work/err"; then bad "check-app-grants passed with a location fault on a role-less image"; else
+    grep -qF "$P2: ACCESS_FINE_LOCATION granted=true fixed=yes, expected granted=false" "$work/err" &&
+        pass "check-app-grants on a role-less image still judges location" || bad "check-app-grants, role-less, location: $(cat "$work/err")"
+fi
+for case_ in noword roles; do
+    noroles_grants
+    if [ "$case_" = roles ]; then
+        echo com.android.dialer >"$work/role-DIALER"
+        echo com.android.messaging >"$work/role-SMS"
+        ANTUMBRA_CI_NO_ROLE_APPS=1 grants 2>"$work/err" && r=0 || r=1
+    else
+        grants 2>"$work/err" && r=0 || r=1
+    fi
+    rm -f "$work"/role-*
+    [ "$r" = 1 ] && grep -qF "READ_PHONE_STATE granted=false fixed=no, expected granted=false with POLICY_FIXED" "$work/err" &&
+        pass "check-app-grants judges phone state as before ($case_)" || bad "check-app-grants, phone state not fixed, $case_: $(cat "$work/err")"
+done
+wel9_reset
+rc=0
+ANTUMBRA_CI_NO_ROLE_APPS=1 carrier 2>"$work/err" || rc=$?
+[ "$rc" = 3 ] && grep -qF 'check-carrier: not judged on aosp_atd: the image has no default phone or SMS app' "$work/err" &&
+    ! grep -Eq '^install|cmd phone cc' "$work/log" &&
+    pass "check-carrier on a role-less image: not judged (status 3), nothing installed or changed" ||
+    bad "check-carrier, role-less (status $rc): $(cat "$work/err"); log: $(cat "$work/log")"
+wel9_reset
+echo com.android.dialer >"$work/role-DIALER"
+echo com.android.messaging >"$work/role-SMS"
+ANTUMBRA_CI_NO_ROLE_APPS=1 carrier 2>"$work/err" && cleared &&
+    pass "check-carrier with the CI's word but default apps on the device: judged as before" ||
+    bad "check-carrier, the word with default apps: $(cat "$work/err")"
+rm -f "$work"/role-*
+wel9_reset
+
 # check-live-list (MOD10): root's list refuses the probe it names, and
 # never a system app, Welcome or the default phone or SMS app on it; the
 # shell's and a malformed list are refused; root's empty list goes last.
@@ -1747,6 +1828,15 @@ for case_ in "notroot|needs adb as root" "call|a call is in progress; no list is
             pass "check-live-list refuses and gives no list (${case_%|*})" || bad "check-live-list with ${case_%|*}: $(cat "$work/err"); log: $(cat "$work/log")"
     fi
 done
+# The Automated Test Device image (the CI's word) without a default SMS
+# app: not judged (status 3), nothing given or installed.
+live_reset
+rm -f "$work/role-SMS"
+rc=0
+ANTUMBRA_CI_NO_ROLE_APPS=1 live 2>"$work/err" || rc=$?
+[ "$rc" = 3 ] && grep -qF 'check-live-list: not judged on aosp_atd' "$work/err" && ! grep -Eq '^install|module_carrier' "$work/log" &&
+    pass "check-live-list on a role-less image: not judged (status 3), nothing given" ||
+    bad "check-live-list, role-less (status $rc): $(cat "$work/err"); log: $(cat "$work/log")"
 # Killed while the probe waits to be refused: root's empty list still goes last.
 live_reset
 touch "$work/live_ignored"
