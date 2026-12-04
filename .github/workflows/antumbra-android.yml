@@ -338,13 +338,22 @@ jobs:
       - name: SDK platform and build tools
         run: bash antumbra/android/ci/sdk-install.sh platform build-tools
 
+      # Gradle deletes cache entries it has not used for 30 days, at the end of
+      # a build. A cache restored unchanged for longer loses them between this
+      # job's two Gradle calls (runs 57 and 58: the second could not resolve
+      # the Kotlin Compose plugin). The ISO week in the key builds a fresh
+      # cache from the repositories every week.
+      - name: The week, for the Gradle cache key
+        id: week
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/cache@v5
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper/dists/antumbra
           key: >-
-            antumbra-welcome-gradle-${{ hashFiles('antumbra/android/welcome/gradle/**',
+            antumbra-welcome-gradle-${{ steps.week.outputs.week }}-${{ hashFiles('antumbra/android/welcome/gradle/**',
             'antumbra/android/welcome/**/*.kts', 'antumbra/android/welcome/gradle.properties') }}
 
       - name: assembleDebug
