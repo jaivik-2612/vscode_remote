@@ -189,7 +189,7 @@ The emulator job passing is CI1 (v0 batch).
 | ID | What | Size | Status | Done when |
 |---|---|---|---|---|
 | WEL2 | Welcome wording and flow checked against the archived Welcome screen; screenshots of every state | S | todo | Screens in the artifact; wording reviewed |
-| REL3 | Keys generated after decision D5: app, repository index, block list, module | S | blocked: D5 | Keys stored as secrets with an encrypted backup outside GitHub |
+| REL3 | Keys generated after decision D5: app, repository index, block list, module | S | todo (D5 decided yes, 5 Dec 2026) | Keys stored as secrets with an encrypted backup outside GitHub |
 | CI10 | One install script sets up a fresh emulator alone: module, Welcome, provisioning | S | todo | A fresh emulator is set up by the script alone |
 
 ## W8 · 30 Nov to 6 Dec · Throwaway sessions
@@ -289,7 +289,7 @@ A settled decision is recorded here as `decided: <choice>` with the date.
 | D2 | apply now, decide W18 | Build capacity for Stage 2: apply for a free crave.io account now (an application by a person, not by CI), spend nothing before February, then decide between crave.io, on-demand servers (about €15 to €40 a month) and an always-on server (about €100 a month plus set-up) | apply now; decide with phone data | open: the owner applies (12 Oct 2026) |
 | D3 | W2 | A SIM card in the Antumbra phone? A SIM is also a way out in the clear whenever the module does not run (mobile data on for a SIM Android has never seen) | no SIM, Wi-Fi only, and none from LineageOS's first boot on; a "phone mode" later, clearly labelled as not anonymous, after MOD6 | decided: a SIM (11 Oct 2026); Phone mode for calls and texts on an LTE-only VoLTE carrier, the SIM in the owner's name, the Internet from a phone hotspot first, the other phone as the emergency phone, precise location per app (12 Oct 2026); the SIM batch |; Phone mode is a lasting feature, not a trial; the SIM's mobile data is wanted later if it can be made safe; messaging apps bound to the SIM are wanted on this phone; faster location fixes with assistance fetched through Tor (13 Oct 2026)
 | D4 | before W6 | Daily jobs: Antumbra's workflows on the default branch (GitHub's schedules run only there), or runs started by a push from the routine? | routine-driven; a pause leaves the block list stale and the phone uses the module's copy | open |
-| D5 | before W7 | Generate the signing keys (app, repository index, block list, module), stored as secrets with a passphrase-encrypted backup outside GitHub. A device-owner app can only be updated with the same key | yes | open |
+| D5 | before W7 | Generate the signing keys (app, repository index, block list, module), stored as secrets with a passphrase-encrypted backup outside GitHub. A device-owner app can only be updated with the same key | yes | decided: yes, generate them (5 Dec 2026, on the Daily page) |
 | D6 | before W9 | The app repository as release assets under a fixed tag, or a separate public repository (the repository's Pages site serves another project) | release assets; the address fixed from RC1 on | open |
 | D7 | W5 | System UIDs: redirected into Tor (contract) or refused below 10000 (leak check)? | decide with CI2's data | open |
 | D8 | W12 | LineageOS 24: has `hotdog` moved to 24.0? Then the emulator moves to Android 17 and the install takes 24.0 | follow REL1's weekly check | open |
