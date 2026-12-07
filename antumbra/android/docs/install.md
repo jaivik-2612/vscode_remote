@@ -48,8 +48,8 @@ only Tor leaves the phone.
 - Preferably Windows 10 or 11 with administrator rights: the fastboot
   drivers, and the MSM Download Tool if a recovery is needed. macOS or Linux
   work for every normal step, but offer no recovery from a failed flash.
-- Android SDK Platform-Tools (`adb`, `fastboot`), current version, from
-  Google.
+- Android SDK Platform-Tools (`adb`, `fastboot`), r37.0.3 or newer, from
+  Google (the files table below).
 - A USB-C data cable (some cables carry only power).
 - For the capture (section 9): Wireshark (on Windows with Npcap); a way
   to share an Internet connection to the phone through the computer
@@ -69,15 +69,26 @@ Allow 5 to 6 hours in all without failures. If the unlock is refused
 a further full day.
 
 **Files**, downloaded before starting, each with its SHA-256 written down and
-checked:
+checked (`sha256sum FILE` on Linux, `shasum -a 256 FILE` on macOS,
+`certutil -hashfile FILE SHA256` on Windows). The stage (REL6,
+`antumbra/android/release/README.md`, *The install files*) lists every one of
+them with its source, size and SHA-256 in `STAGE.md`, in the Actions artifacts
+`antumbra-stage-<run number>` and `antumbra-stage-report-<run number>` of the
+workflow *Antumbra install files* (90 days, staged again before they expire).
+The freely redistributable files are in `antumbra-stage-<run number>`'s
+`files/` too, checked with `sha256sum -c SHA256SUMS` there. OnePlus's firmware
+and Google's platform-tools are never copied by the project: download them from
+the official URL below and compare the hash.
 
 | File | From | Check |
 |---|---|---|
-| `lineage-24.0-<date>-nightly-hotdog-signed.zip`, and the same build's `boot.img`, `dtbo.img`, `vbmeta.img`, `recovery.img` | https://download.lineageos.org/devices/hotdog/builds | the SHA-256 the page lists (also in https://download.lineageos.org/api/v2/devices/hotdog/builds); keep a copy, since LineageOS keeps only the last few builds. The weekly *Antumbra LineageOS check* (REL1, `antumbra/android/release/README.md`) mirrors the newest 24.0 build it has checked as the Actions artifact `antumbra-lineage-mirror-<run number>` (the zip, these images, `build-manifest.xml` and `SHA256SUMS`, 90 days); its `report.json` and `summary.md` in `antumbra-lineage-<run number>` list the same SHA-256 values |
-| Magisk v31.0 APK | https://github.com/topjohnwu/Magisk/releases/tag/v31.0 | SHA-256 to be recorded when it is staged (W15); not another version |
-| `antumbra-module-<version>.zip` | Antumbra's release | its SHA-256 and signature; keep an unpacked copy on the computer: section 9 needs its `bin/arm64-v8a/tor` |
-| Welcome APK, the build decision D9 chose (release or testOnly, section 8) | Antumbra's release | its SHA-256 and signature |
-| Only if the unlock is refused: OnePlus's full rollback package to OxygenOS 11 for the model, and the latest OxygenOS 12 full package | OnePlus | SHA-256 recorded when staged; whether OnePlus still serves `hotdog` packages is **[unknown]** |
+| `lineage-24.0-<date>-nightly-hotdog-signed.zip`, and the same build's `boot.img`, `dtbo.img`, `vbmeta.img`, `recovery.img` and `build-manifest.xml` | https://download.lineageos.org/devices/hotdog/builds; also staged (the build the newest passing REL1 check names) | the SHA-256 the page lists (also in https://download.lineageos.org/api/v2/devices/hotdog/builds), and the same values in `STAGE.md` of the newest stage run; keep a copy, since LineageOS keeps only the last few builds. The weekly *Antumbra LineageOS check* (REL1, `antumbra/android/release/README.md`) mirrors the newest 24.0 build it has checked as the Actions artifact `antumbra-lineage-mirror-<run number>` (the zip, these images, `build-manifest.xml` and `SHA256SUMS`, 90 days); its `report.json` and `summary.md` in `antumbra-lineage-<run number>` list the same SHA-256 values |
+| `Magisk-v31.0.apk`, 11 248 935 bytes | https://github.com/topjohnwu/Magisk/releases/download/v31.0/Magisk-v31.0.apk (the v31.0 release); also staged | SHA-256 `2c8a488b9a5293e578e95ae4f07e3c57aba4feec4a52ca4dd852a2692d6dd4e8`; not another version |
+| `antumbra-module-<version>.zip` | Antumbra's release; until then staged from the newest successful *Antumbra Android* run | its SHA-256 in `STAGE.md` of the newest stage run, and its signature once the keys exist (REL3); keep an unpacked copy on the computer: section 9 needs its `bin/arm64-v8a/tor` |
+| Welcome APK, the build decision D9 chose (release or testOnly, section 8) | Antumbra's release; until then the debug build is staged as `antumbra-welcome-debug.apk` | its SHA-256 in `STAGE.md` of the newest stage run, and its signature once the keys exist (REL3) |
+| Android SDK Platform-Tools r37.0.3: `platform-tools_r37.0.3-win.zip` (8 188 601 bytes), `-linux.zip` (9 571 024), `-darwin.zip` (16 597 626) | Google only: https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip (`-linux.zip`, `-darwin.zip` for Linux and macOS); not copied by the project | SHA-256 Windows `89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d`, Linux `214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1`, macOS `df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6`. A newer version from Google works too; its hash is then not recorded here |
+| Only to extract images from a LineageOS zip by hand (not needed: the build's images are downloaded with it): payload-dumper-go 2.1.0, `payload-dumper-go_2.1.0_windows_amd64.tar.gz`, `_linux_amd64.tar.gz`, `_darwin_arm64.tar.gz` | https://github.com/ssut/payload-dumper-go/releases/tag/2.1.0; also staged | SHA-256 Windows `45483c54bdd9219b8dcdb757256e7ce7a2bf9552d0e43f32e03389a1f0c55b15`, Linux `bbbb53a71955c69272afdef7bc7e83a1bb1770f453d0c21dcaf61a3ba0463c11`, macOS (Apple silicon) `7f78ac6fe7f449c309ac82d85fa2303bb045fa729e0e975e3257c2ce4044715b` (the release's own checksums file) |
+| Only if the unlock is refused: OnePlus's full rollback package to OxygenOS 11 for the model (HD1910, HD1911, HD1913 or HD1917), and the latest OxygenOS 12 full package for it | OnePlus only: its software-upgrade page for the OnePlus 7T Pro (oneplus.com, Support, Software upgrade), which gives each package's size and MD5; not copied by the project | the MD5 OnePlus lists, and the SHA-256 in `STAGE.md` of the newest stage run once recorded: **[not recorded yet]** (REL6's open part); whether OnePlus still serves `hotdog` packages is **[unknown]** |
 
 If LineageOS 24 (Android 17) has reached `hotdog` by then, the project
 decides in its W12 check whether to install 24.0 directly; the module then

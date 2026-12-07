@@ -79,3 +79,88 @@ the install needs. The mirror is about 1.5 GB and counts against the
 account's Actions storage; when GitHub refuses the upload, the job warns
 and the checks stand. LineageOS keeps only the last few builds on its
 servers.
+
+# The install files (REL6)
+
+`stage.py` stages every file the install runbook (`../docs/install.md`)
+needs, each with its SHA-256, so that none of them depends on an artifact
+that has expired or a build that LineageOS no longer serves. The workflow
+`.github/workflows/antumbra-stage.yml` (*Antumbra install files*) runs it on
+the 3rd of each month at 05:23 UTC, by hand, and on pushes that change
+`stage.py`, `stage.json`, their tests or the workflow. GitHub runs schedules
+and *Run workflow* only for a workflow on the default branch; until the file
+is there, a push that changes the stage (a new pin, say) is what re-stages
+the files. It is a separate workflow and never blocks anything.
+
+| Files | Version | Source | SHA-256 | Mirrored |
+|---|---|---|---|---|
+| LineageOS zip, `boot.img`, `dtbo.img`, `vbmeta.img`, `recovery.img`, `build-manifest.xml` | the build of the newest REL1 report that passed a full check | LineageOS's download API v2 | the API's, through REL1's report | yes |
+| `antumbra-module-<version>.zip`, Welcome (`antumbra-welcome-debug.apk`) | the newest successful `antumbra-android.yml` run on the branch | that run's artifacts (kept 5 days) | computed when staged | yes |
+| `Magisk-v31.0.apk` | v31.0 | its GitHub release | pinned in `stage.json`: the release publishes none, so it was computed from the release download on 2026-12-07 | yes (GPL-3.0; source: the v31.0 tag) |
+| `payload-dumper-go_2.1.0_{windows_amd64,linux_amd64,darwin_arm64}.tar.gz` | 2.1.0 | its GitHub release | pinned, and compared with the release's own checksums file at every stage | yes (Apache-2.0) |
+| `platform-tools_r37.0.3-{win,linux,darwin}.zip` | r37.0.3 | `dl.google.com` | pinned: computed from Google's download, whose size and SHA-1 equal Google's SDK repository listing | **no** (Android SDK licence) |
+| OxygenOS 11 rollback package and latest OxygenOS 12 full package, for HD1910, HD1911, HD1913 and HD1917 | | OnePlus's software-upgrade page | **TODO**: not recorded yet | **no** (proprietary firmware) |
+
+The rule: the project never redistributes proprietary firmware or files
+under a licence that forbids it. `stage.json` marks each row
+`redistributable` and `mirror`, and a row with `mirror: true` that is not
+redistributable makes the whole manifest malformed. OnePlus's and Google's
+files are listed with their official URL, size and SHA-256 only; the
+runbook tells the owner to download them from there and compare.
+
+What a stage does:
+
+- *mirror: true*: streamed over HTTPS (redirects too, never away from
+  HTTPS) into `OUT/files/`, kept only when the size and SHA-256 equal the
+  pinned ones; otherwise the file is deleted and the stage fails. Where a
+  publisher has a checksums file (`checksums_url`), its line for the file
+  must give the same SHA-256.
+- *mirror: false*: a one-byte range request checks that the URL answers
+  with the pinned size; nothing more is read. `--verify-all` downloads it to
+  a temporary directory, checks its SHA-256 (and the SHA-1 Google lists),
+  and deletes it.
+- *todo*: a row whose URL or hash is not known. It carries no URL and no
+  hash (a manifest that gives one fails), and the stage is then
+  `incomplete`. A hash is never guessed or copied from a third party: an
+  OxygenOS package's SHA-256 is to be computed from OnePlus's own download
+  and recorded with the MD5 OnePlus publishes.
+- the LineageOS rows come from REL1's `report.json`, used only when its
+  status is `pass` from a full check (the zip was downloaded and checked);
+  otherwise, or with no report, they are `missing` and the stage is
+  `incomplete`. A malformed report fails closed.
+
+Output in `--out`: `STAGE.md` (the table the runbook points to),
+`stage-report.json`, `SHA256SUMS-official` (the listed-only files) and
+`files/` with the mirrored files and their `SHA256SUMS`. Exit status: 0
+pass; 1 a check failed; 2 the manifest, the report or the arguments are
+malformed (nothing fetched); 3 incomplete. The workflow fails on 1 and 2
+and warns on 3; it uploads `antumbra-stage-<run number>` (everything, about
+1.5 GB, only verified files) and `antumbra-stage-report-<run number>` (the
+same without `files/`), both for 90 days. When GitHub refuses the large
+upload (storage quota), the job warns and the checks stand.
+
+```sh
+# metadata only: every URL checked, nothing downloaded (exit 3, incomplete):
+python3 -I antumbra/android/release/stage.py --no-download \
+    --lineage-report /tmp/lineage/report.json --out /tmp/stage
+# the small files only (Magisk, payload-dumper-go, vbmeta, the manifest):
+python3 -I antumbra/android/release/stage.py --max-size 20000000 \
+    --lineage-report /tmp/lineage/report.json --out /tmp/stage
+# the whole stage, as the workflow runs it:
+python3 -I antumbra/android/release/stage.py --lineage-report report.json \
+    --module antumbra-module-0.1.0.zip --welcome app-debug.apk \
+    --build-run 61 --build-commit <commit> --out /tmp/stage
+```
+
+Tests (no network; fixtures in `tests/fixtures/stage/`):
+
+```sh
+cd antumbra/android/release/tests && python3 -B -m unittest -v test_stage
+```
+
+Updating a pin: download the new version from its official URL, compute
+its SHA-256 (and compare it with any checksum the publisher gives), and
+change `stage.json`'s row and `install.md`'s file table in the same commit.
+Filling an OxygenOS row: replace its `todo` with `name`, `url` (OnePlus's
+HTTPS download), `size`, `sha256` and `md5`, all from OnePlus's own page
+and download.
