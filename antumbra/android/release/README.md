@@ -5,6 +5,8 @@ This directory holds the release tooling of Antumbra for Android:
 - [The LineageOS check (REL1)](#the-lineageos-check-rel1): `lineage-check.py`.
 - [Signing keys (REL3)](#signing-keys-rel3): `keys/generate-keys.sh`, the
   public keys in `keys/public/`, and `sign.sh`, which signs in CI.
+- [The weekly preview (REL2)](#the-weekly-preview-rel2): the workflow
+  `antumbra-preview.yml` and `preview.sh`.
 
 # The LineageOS check (REL1)
 
@@ -274,3 +276,62 @@ Android build-tools 36.0.0):
 ```sh
 cd antumbra/android/release/tests && python3 -B -m unittest -v test_keys test_sign
 ```
+
+# The weekly preview (REL2)
+
+Once a week the workflow *Antumbra preview*
+(`.github/workflows/antumbra-preview.yml`) puts together the files a person
+would install, from the newest build that passed: the module zip and the
+Welcome APK, with checksums and a record of where they came from. It is a
+separate workflow and never blocks *Antumbra Android*.
+
+It runs on Wednesdays at 02:37 UTC, when started by hand (*Actions >
+Antumbra preview > Run workflow*), and on pushes to the branch that change
+this directory or the workflow. GitHub starts scheduled runs, and offers
+*Run workflow*, only for workflows on the repository's default branch, so
+the weekly run begins once the file is there; until then a push here
+starts it.
+
+What a run does:
+
+1. Finds the newest successful *Antumbra Android* run on the branch, of a
+   commit still on it, as the test bench does (`preview.sh find-build`),
+   and downloads its module zip. Those files are kept for 5 days: when the
+   newest build is older, there is no preview that week and the summary
+   says why (any change under `antumbra/android/` starts a new build).
+2. Builds Welcome's release APK (unsigned) from that same commit.
+3. Runs the release tooling's tests and shellcheck.
+4. Writes `PROVENANCE.txt`: the commits, both runs, the inputs' SHA-256,
+   the tool versions, and whether it is signed.
+5. Signs with `sign.sh` when the three signing secrets are set (Welcome and
+   the overlay with the app key, `SHA256SUMS` with the module key);
+   otherwise labels every file "unsigned preview". The secrets are only in
+   that step's environment. Then checks everything again with the public
+   keys alone.
+6. Asks GitHub for a build attestation of every file
+   (`actions/attest-build-provenance`, pinned by commit); when that fails
+   the preview still stands and the summary says so.
+7. Uploads the artifact **`antumbra-preview-<date>`**, kept 90 days, and
+   writes the summary: signed or **UNSIGNED PREVIEW**, the source run, each
+   file with its size and SHA-256, and the checks.
+
+The artifact holds `antumbra-welcome-<version>.apk`,
+`antumbra-module-<version>.zip`, `PROVENANCE.txt`, `SHA256SUMS` and
+`SHA256SUMS.sig` (signed), or the same names with `-unsigned-preview` and
+`UNSIGNED-PREVIEW.txt` (unsigned). After download:
+
+```sh
+sha256sum -c SHA256SUMS
+openssl pkeyutl -verify -pubin -inkey antumbra/android/release/keys/public/module-ed25519.pub.pem \
+  -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig        # signed previews
+gh attestation verify antumbra-welcome-*.apk --repo <owner>/<repository>   # when attested
+```
+
+A preview is "tested on the Android 16 emulator" through the build it came
+from, never "tested on the phone". Until the keys exist (REL3) every
+preview is unsigned and says so; an unsigned Welcome APK cannot be
+installed as it is (the *Antumbra Android* run's debug APK is the one for
+testing).
+
+Tests: `cd antumbra/android/release/tests && python3 -B -m unittest -v test_preview`
+(a stand-in `gh` and jq; no network).
