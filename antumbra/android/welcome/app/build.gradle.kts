@@ -5,6 +5,31 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Release signing (REL3), only when a keystore is given; otherwise
+// assembleRelease writes app-release-unsigned.apk, as before, and CI signs it
+// with release/sign.sh. The debug build is never affected.
+//   ANTUMBRA_RELEASE_KEYSTORE           the PKCS#12 keystore's path (or the
+//                                       Gradle property antumbra.release.keystore)
+//   ANTUMBRA_RELEASE_KEYSTORE_PASSWORD  its password, from the environment only
+//                                       (a -P property would sit on a command line)
+//   ANTUMBRA_RELEASE_KEY_ALIAS          default "antumbra"
+// A keystore without its password, or a path that is not a file, stops the
+// build: a release is never signed with something else by mistake.
+val releaseKeystore: String? = providers.environmentVariable("ANTUMBRA_RELEASE_KEYSTORE")
+    .orElse(providers.gradleProperty("antumbra.release.keystore")).orNull?.takeIf { it.isNotBlank() }
+val releaseKeystorePassword: String? =
+    providers.environmentVariable("ANTUMBRA_RELEASE_KEYSTORE_PASSWORD").orNull?.takeIf { it.isNotEmpty() }
+val releaseKeyAlias: String =
+    providers.environmentVariable("ANTUMBRA_RELEASE_KEY_ALIAS").orNull?.takeIf { it.isNotBlank() } ?: "antumbra"
+if (releaseKeystore != null) {
+    if (releaseKeystorePassword == null) {
+        throw GradleException("ANTUMBRA_RELEASE_KEYSTORE is set but ANTUMBRA_RELEASE_KEYSTORE_PASSWORD is not")
+    }
+    if (!file(releaseKeystore).isFile) {
+        throw GradleException("ANTUMBRA_RELEASE_KEYSTORE: no file at $releaseKeystore")
+    }
+}
+
 android {
     namespace = "org.antumbra.welcome"
     compileSdk = 36
@@ -17,6 +42,22 @@ android {
         versionName = "0.1.0-dev"
     }
 
+    if (releaseKeystore != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storeType = "pkcs12"
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeystorePassword
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = false
+            }
+        }
+    }
+
     buildTypes {
         // Debug builds are marked testOnly (src/debug/AndroidManifest.xml),
         // so a test device owner can be removed again with
@@ -25,7 +66,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Left unsigned here: CI signs release APKs with the project key.
+            // Unsigned unless a keystore is given (above): CI signs release
+            // APKs with the project key in release/sign.sh.
+            if (releaseKeystore != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

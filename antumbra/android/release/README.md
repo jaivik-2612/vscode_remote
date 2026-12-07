@@ -1,3 +1,11 @@
+# Releases
+
+This directory holds the release tooling of Antumbra for Android:
+
+- [The LineageOS check (REL1)](#the-lineageos-check-rel1): `lineage-check.py`.
+- [Signing keys (REL3)](#signing-keys-rel3): `keys/generate-keys.sh`, the
+  public keys in `keys/public/`, and `sign.sh`, which signs in CI.
+
 # The LineageOS check (REL1)
 
 `lineage-check.py` mirrors the newest official LineageOS build for the
@@ -164,3 +172,105 @@ change `stage.json`'s row and `install.md`'s file table in the same commit.
 Filling an OxygenOS row: replace its `todo` with `name`, `url` (OnePlus's
 HTTPS download), `size`, `sha256` and `md5`, all from OnePlus's own page
 and download.
+
+# Signing keys (REL3)
+
+Decision D5: Antumbra has four keys of its own. They are made once, by the
+owner, on the owner's own computer; the private halves go into GitHub
+secrets and into one encrypted backup that the owner keeps outside GitHub.
+Nobody else, and no assistant, ever sees them.
+
+| Key | Kind | Signs | GitHub secrets |
+|---|---|---|---|
+| app | PKCS#12 keystore, alias `antumbra`, RSA 4096, 30 years, `CN=Antumbra app` | Welcome and the module's connectivity overlay (APK Signature Scheme v2 and v3) | `ANTUMBRA_APP_KEYSTORE` (base64), `ANTUMBRA_APP_KEYSTORE_PASSWORD` |
+| index | PKCS#12 keystore, alias `antumbra-index`, RSA 4096, 30 years, `CN=Antumbra repository` | the app repository's index, F-Droid style (APP items) | `ANTUMBRA_INDEX_KEYSTORE` (base64), `ANTUMBRA_INDEX_KEYSTORE_PASSWORD` |
+| blocklist | Ed25519 | the DNS filter's block list (DNS2), checked on the phone with Go's `crypto/ed25519` | `ANTUMBRA_BLOCKLIST_KEY` (PEM) |
+| module | Ed25519 | each release's `SHA256SUMS` (`SHA256SUMS.sig`, checked with `openssl pkeyutl -verify -rawin`) | `ANTUMBRA_MODULE_KEY` (PEM) |
+
+Why RSA 4096 for the two keystores: apksigner and Android accept RSA and
+EC (P-256 and up) for v2 and v3 signatures, and F-Droid's index signing
+uses RSA by default. RSA signatures (PKCS#1 v1.5) are deterministic, so the
+same key gives the same signed APK and the module zip stays reproducible
+(`build-module.sh` relies on this); ECDSA signatures are randomised. 4096
+bits gives a margin for a key that can never be replaced: a device-owner
+app can only be updated with the key it was installed with.
+
+## Making the keys (the owner, once)
+
+On your own computer (Linux, WSL or macOS), with OpenSSL 3 and a JDK
+(for `keytool`), outside any git repository:
+
+```sh
+sh antumbra/android/release/keys/generate-keys.sh ~/antumbra-keys
+```
+
+It asks twice for a backup passphrase (nothing shows as you type; 12
+characters or more, a few random words are best) and makes everything in
+`~/antumbra-keys`. On macOS, whose own `openssl` is LibreSSL, install
+OpenSSL 3 (`brew install openssl@3`) and put
+`OPENSSL="$(brew --prefix openssl@3)/bin/openssl"` before the command. It
+refuses a folder that already holds something, or one inside a git
+repository, and never prints a private key or password. Then:
+
+1. **Add the six secrets.** On GitHub, in the repository: *Settings >
+   Secrets and variables > Actions > New repository secret*, once per file
+   in `~/antumbra-keys/secrets/`: the file's name is the secret's name and
+   its whole content the secret's value (or `gh secret set NAME --repo
+   <owner>/<repository> < secrets/NAME`).
+2. **Commit the public keys.** Copy `~/antumbra-keys/public/` over
+   `antumbra/android/release/keys/public/` and commit it (or send it to be
+   committed). It holds certificates, public keys and fingerprints only.
+3. **Keep the backup offline.** `antumbra-keys-backup-<date>.tar.enc` (and
+   its `.sha256`) on two drives kept apart; the passphrase written down and
+   kept apart from them. The script has already decrypted it once and
+   compared every file.
+4. **Delete `~/antumbra-keys/secrets/`** once the six secrets are in
+   GitHub.
+
+`NEXT-STEPS.txt` in the folder repeats these steps. To restore from the
+backup (it asks for the passphrase):
+
+```sh
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
+  -in antumbra-keys-backup-<date>.tar.enc -out keys.tar
+tar -xf keys.tar && cd antumbra-keys-<date> && sha256sum -c MANIFEST.sha256
+```
+
+`keys/.gitignore` keeps keystores, private PEM files, password files and
+the backup out of the repository as a second guard.
+
+## Signing in CI: `sign.sh`
+
+Workflows run `sign.sh` with the app keystore, its password and the module
+key in the environment of the signing steps only (never on a command line
+or in a log). It writes the keys to a private temporary folder, removes
+them on exit, and checks every key against the committed public bundle
+before using it:
+
+| Command | What it does |
+|---|---|
+| `sign.sh apk IN.apk OUT/` | Welcome: `antumbra-welcome-<version>.apk`, signed with the app key (v2 and v3), then checked: one signer, whose certificate's SHA-256 is `APP_CERT_SHA256` |
+| `sign.sh module IN.zip OUT/` | The module: its overlay APK signed again with the app key instead of the build's one-off key, the module's own `SHA256SUMS` updated and checked, the zip written again as `build-module.sh` writes it (reproducible) |
+| `sign.sh sums OUT/` | `SHA256SUMS` over every file, signed with the module key (`SHA256SUMS.sig`) |
+| `sign.sh verify OUT/ [--require-signed]` | Every checksum and signature against `keys/public/`; every file must be listed |
+| `sign.sh mode` | `signed` or `unsigned preview` |
+
+**Without the secrets** everything is still built, and labelled: each file
+is named `...-unsigned-preview...`, `UNSIGNED-PREVIEW.txt` says what that
+means, `SHA256SUMS` is not signed, and `verify` reports "unsigned
+preview" (with `--require-signed`, the release gate's setting, it fails).
+Welcome's unsigned APK cannot be installed as it is. With only some of the
+three secrets, or keys that do not match the committed public keys, it
+stops: a half-configured release passes as neither.
+
+Welcome can also be signed by Gradle (`assembleRelease`) with
+`ANTUMBRA_RELEASE_KEYSTORE` (a path) and `ANTUMBRA_RELEASE_KEYSTORE_PASSWORD`
+in the environment; without them the release APK is unsigned, as before,
+and the debug build never changes.
+
+Tests (throwaway keys made in the test; openssl, keytool, zip and the
+Android build-tools 36.0.0):
+
+```sh
+cd antumbra/android/release/tests && python3 -B -m unittest -v test_keys test_sign
+```
