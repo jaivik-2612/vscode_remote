@@ -143,6 +143,8 @@ KIND_WORDS = {
 CHECK_WORDS = {
     "adb_root": ("The test could control the phone", "The test could not get full control of the phone"),
     "system_ready": ("Android started", "Android did not start in time"),
+    "framework_steady": ("Android kept running after it started",
+                         "Android kept restarting after it started"),
     "guest_capture": ("Recording of the phone's traffic started inside the phone",
                       "The recording inside the phone did not start"),
     "guest_capture_pulled": ("The recording was copied off the phone whole",

@@ -12,7 +12,8 @@
 # Runs inside reactivecircus/android-emulator-runner, which has started the
 # emulator with '-tcpdump <file>' (its first network card, eth0) and waited
 # for sys.boot_completed. Steps:
-#   1. adb root; device facts; tcpdump inside the guest on every interface
+#   1. Android's framework stays up (lib/common.sh, framework_steady;
+#      CI4); adb root; device facts; tcpdump inside the guest on every interface
 #      (lib/common.sh, guest_capture_start: Wi-Fi leaves by a path the
 #      emulator's capture does not see); a clock marker for the leak
 #      analyser. On the aosp_atd image (the Android 17 job), which has no
@@ -1370,6 +1371,8 @@ fi
 
 event boot_completed
 wait_system_ready 300 || abort system_ready "the system did not answer within 5 minutes of boot"
+# CI4: the framework must stay up (lib/common.sh, framework_steady).
+framework_steady || exit 1
 timeout 60 adb -s "$ANTUMBRA_SERIAL" root >/dev/null 2>&1
 sleep 3
 wait_device 60

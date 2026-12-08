@@ -9,7 +9,9 @@
 # Runs inside reactivecircus/android-emulator-runner, which has started the
 # emulator with '-tcpdump <file>' (its first network card, eth0, from the
 # first moment of boot) and waited for sys.boot_completed. This script:
-#   1. adb root, for tcpdump inside the guest on every interface (Wi-Fi
+#   1. Android's framework must stay up (lib/common.sh,
+#      framework_steady; CI4); then
+#      adb root, for tcpdump inside the guest on every interface (Wi-Fi
 #      included; lib/common.sh), then records the device and a clock
 #      marker (see leak_analyser.py);
 #   2. leaves the phone alone for ANTUMBRA_CI_BASELINE_WAIT seconds (180);
@@ -52,6 +54,8 @@ if ! wait_system_ready 300; then
 	exit 1
 fi
 check system_ready ok
+# CI4: the framework must stay up (lib/common.sh, framework_steady).
+framework_steady || exit 1
 # Root for tcpdump; plain Android's own traffic does not change with it.
 timeout 60 adb -s "$ANTUMBRA_SERIAL" root >/dev/null 2>&1
 sleep 3

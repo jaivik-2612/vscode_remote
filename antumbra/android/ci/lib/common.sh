@@ -90,22 +90,116 @@ user0_unlocked() {
 		ash 'dumpsys user' 2>/dev/null | grep -q 'State: RUNNING_UNLOCKED'
 }
 
+# system_server_pid: the pid of Android's framework process, empty while it
+# is not running. A new pid is a framework restart.
+system_server_pid() {
+	ASH_TIMEOUT=15 ash 'pidof system_server' 2>/dev/null | awk 'NR == 1 { print $1 }'
+}
+
 # wait_system_ready SECONDS: the package manager and connectivity service
 # answer and user 0 is unlocked (after boot, or after build-module.sh
-# restarted the framework).
+# restarted the framework), all from the same system_server: a framework
+# that restarted while it was being asked is asked again (CI4).
 wait_system_ready() {
-	local end=$((SECONDS + ${1:-180}))
+	local end=$((SECONDS + ${1:-180})) pid
 	wait_device "${1:-180}" || return 1
 	while [ $SECONDS -lt $end ]; do
-		if [ "$(ash 'getprop sys.boot_completed' 2>/dev/null)" = 1 ] &&
+		pid=$(system_server_pid)
+		if [ -n "$pid" ] &&
+			[ "$(ash 'getprop sys.boot_completed' 2>/dev/null)" = 1 ] &&
 			ash 'pm path android' >/dev/null 2>&1 &&
 			ash 'cmd connectivity airplane-mode' >/dev/null 2>&1 &&
 			[ "$(ash 'getprop init.svc.bootanim' 2>/dev/null)" != running ] &&
-			user0_unlocked; then
+			user0_unlocked &&
+			[ "$(system_server_pid)" = "$pid" ]; then
 			return 0
 		fi
 		sleep 3
 	done
+	return 1
+}
+
+# wait_framework_steady SECONDS: once the system answers, its system_server
+# keeps the same pid for SECONDS (default 20). Sets STEADY_PIDS to the pids
+# seen ("709 2269" after one restart). CI4: on the Android 16 QPR2
+# google_apis image the framework restarted every 20 s or so (surfaceflinger
+# aborts, and init restarts zygote with it), so sys.boot_completed, which
+# stays 1, and one answer from the package manager said nothing; Welcome's
+# install then met a system_server 6 s old (StorageManagerService without
+# PackageManagerInternal: NullPointerException in allocateBytes).
+STEADY_PIDS=
+wait_framework_steady() {
+	local end=$((SECONDS + ${1:-20})) first pid
+	first=$(system_server_pid)
+	STEADY_PIDS=$first
+	[ -n "$first" ] || return 1
+	while [ $SECONDS -lt $end ]; do
+		sleep 4
+		pid=$(system_server_pid)
+		if [ "$pid" != "$first" ]; then
+			STEADY_PIDS="$STEADY_PIDS ${pid:--}"
+			return 1
+		fi
+	done
+	return 0
+}
+
+# sampling_abort: Android's crash buffer shows surfaceflinger aborting on
+# its RegionSampling thread with the emulator graphics driver's assertion
+# (CI4, runs 61 and 63: 'Fatal signal 6 ... (RegionSampling), pid N
+# (surfaceflinger)', 'Abort message: Assertion failed: !rcEnc->
+# featureInfo()->hasReadColorBufferDma', in mapper.ranchu's readFromHost).
+# The sampling is the launcher's navigation handle (gesture navigation)
+# asking surfaceflinger for the brightness behind it; surfaceflinger is
+# critical, so each abort restarts the framework.
+sampling_abort() {
+	local c
+	c=$(timeout 60 adb -s "$ANTUMBRA_SERIAL" logcat -d -b crash 2>/dev/null | tr -d '\r')
+	printf '%s\n' "$c" | grep -q '(RegionSampling), pid [0-9]* (surfaceflinger)' &&
+		printf '%s\n' "$c" | grep -q 'Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma'
+}
+
+NAV3=com.android.internal.systemui.navbar.threebutton
+nav3_enabled() { ash 'cmd overlay list' 2>/dev/null | grep -Eq "^[[:space:]]*\[x\] ${NAV3}[[:space:]]*\$"; }
+
+# framework_steady: after boot, the framework must stay up (30 s, longer
+# than the 20 to 22 s between restarts seen in CI4). When it does not, and
+# only because of sampling_abort, the phone is switched to three-button
+# navigation, which has no handle to sample (the overlay is kept in
+# /data/system, so it holds over build-module.sh's framework restart), and
+# must then stay up. The check says which; on images where the framework
+# stays up nothing changes. Returns 1 when it is not steady.
+framework_steady() {
+	local first try
+	if ! sampling_abort; then
+		if wait_framework_steady 30; then
+			check framework_steady ok "system_server $STEADY_PIDS kept running for 30 s"
+			return 0
+		fi
+		first=$STEADY_PIDS
+		if ! sampling_abort; then
+			check framework_steady fail "Android's framework restarted within 30 s of boot (system_server $first); no surfaceflinger sampling abort in the crash buffer (logs/$SCEN-crashes.txt)"
+			return 1
+		fi
+	else
+		first="$(system_server_pid), after an earlier abort"
+	fi
+	say "the framework restarts (system_server $first): surfaceflinger aborts on region sampling; switching to three-button navigation"
+	for try in 1 2 3 4 5 6; do
+		wait_system_ready 120 || continue
+		ash "cmd overlay enable-exclusive --category $NAV3" >/dev/null 2>&1
+		sleep 2
+		wait_system_ready 120 && nav3_enabled && break
+	done
+	if ! nav3_enabled; then
+		check framework_steady fail "Android's framework restarts (system_server $first): surfaceflinger aborts on region sampling (hasReadColorBufferDma), and three-button navigation ($NAV3) could not be switched on"
+		return 1
+	fi
+	if wait_system_ready 300 && wait_framework_steady 45; then
+		check framework_steady warn "the image's graphics driver aborts surfaceflinger when the launcher samples behind the gesture navigation handle (Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma), so the framework restarted (system_server $first); with three-button navigation system_server $STEADY_PIDS kept running for 45 s"
+		return 0
+	fi
+	check framework_steady fail "Android's framework restarts (system_server $first): surfaceflinger aborts on region sampling (hasReadColorBufferDma), and still with three-button navigation (system_server $STEADY_PIDS)"
 	return 1
 }
 
@@ -714,6 +808,10 @@ install_module() {
 		abort module_install "the firewall is not live with a matching antumbra.fw.armed after build-module.sh: $FW_DETAIL"
 	fi
 	wait_system_ready 300 || abort system_ready_after_module "the framework did not come back within 5 minutes"
+	# The restart above is the framework's second start: it must stay up
+	# too (CI4).
+	wait_framework_steady 20 ||
+		abort system_ready_after_module "the framework restarted within 20 s of coming back after the module (system_server $STEADY_PIDS)"
 }
 
 network_on() {
