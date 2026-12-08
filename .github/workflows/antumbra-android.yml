@@ -600,7 +600,8 @@ jobs:
           # job. Not blocking until it has passed once; the module installs
           # here only because customize.sh lets API 37 through on the
           # emulator (the phone stays on Android 16 until then).
-          - name: Android 17 leak test, not blocking
+          # Blocking since run 63: it passed in runs 57, 61 and 63 (CI16, D8).
+          - name: Android 17 leak test
             suffix: '-a17'
             # The runner installs platforms;android-<api-level>: Android 17's
             # is android-37.0 (run 42: there is no platforms;android-37).
@@ -611,7 +612,7 @@ jobs:
             # the Automated Test Device image (aosp_atd, no Google services),
             # with screenshots again.
             target: aosp_atd
-            optional: true
+            optional: false
             # Run 44: with swiftshader_indirect the Android 17 image's
             # graphics driver aborts ('Assertion failed: !rcEnc->
             # featureInfo()->hasReadColorBufferDma') in screencap and in

@@ -230,7 +230,7 @@ The emulator job passing is CI1 (v0 batch).
 | ID | What | Size | Status | Done when |
 |---|---|---|---|---|
 | WEL5 | An update flow in Administration: the LineageOS Updater and the Magisk app allowed for "Install to inactive slot"; the Magisk app hidden at all other times | M | todo | The update steps work in the emulator; Magisk is hidden outside them |
-| REL4 | The LineageOS 24 go/no-go (decision D8); the update procedure in `install.md` checked | S | todo | Decision recorded; the procedure matches the emulator run |
+| REL4 | The LineageOS 24 go/no-go (decision D8); the update procedure in `install.md` checked Done: D8 decided (go, 24.0). `install.md`'s update procedure checked against REL1's findings for 24.0: the build is an A/B OTA (payload.bin with A/B metadata), so the Updater installs to the inactive slot and Magisk's *Install to inactive slot (After OTA)* applies; major upgrades by `adb sideload` as written. The OTA itself cannot run on the emulator (no LineageOS Updater there): the first weekly update on the phone (PH3 week) confirms it, and the Android 17 emulator job, now blocking, covers the module on 24.0 | S | done | Decision recorded; the procedure matches the emulator run |
 
 ## W13 · 4 to 10 Jan · Review
 
@@ -292,7 +292,7 @@ A settled decision is recorded here as `decided: <choice>` with the date.
 | D5 | before W7 | Generate the signing keys (app, repository index, block list, module), stored as secrets with a passphrase-encrypted backup outside GitHub. A device-owner app can only be updated with the same key | yes | decided: yes, generate them (5 Dec 2026, on the Daily page) |
 | D6 | before W9 | The app repository as release assets under a fixed tag, or a separate public repository (the repository's Pages site serves another project) | release assets; the address fixed from RC1 on | open |
 | D7 | W5 | System UIDs: redirected into Tor (contract) or refused below 10000 (leak check)? | decide with CI2's data | open |
-| D8 | W12 | LineageOS 24: has `hotdog` moved to 24.0? Then the emulator moves to Android 17 and the install takes 24.0 | follow REL1's weekly check | open |
+| D8 | W12 | LineageOS 24: has `hotdog` moved to 24.0? Then the emulator moves to Android 17 and the install takes 24.0 | follow REL1's weekly check | decided: go, the install takes LineageOS 24.0 (8 Dec 2026, by its rule: REL1's checks show hotdog's current branch is 24.0, with weekly 24.0 builds since 6 Nov and 23.2's last build on 9 Oct; the 27 Nov build passed REL1's full check; the module accepts API 37; the Android 17 emulator job passed in runs 57, 61 and 63 and now blocks) |
 | D9 | before RC1 | Welcome on the phone as a removable test build (`testOnly`) or as a release (removed only by a factory reset). A testOnly build honours the test hook that keeps adb, which the install's capture can use to copy tor's consensus (`install.md`, sections 8 and 9); a release build turns adb off for good, and the capture then takes the consensus from CollecTor | — | open |
 | D10 | W9 | If the relays-only exception costs too much on the 4.14 kernel: apps with their own Tor use bridges only | measure first | open |
 | D11 | W5 | tor holding 9040 and 9053 from boot (`DisableNetwork 0`, the firewall keeping uid 2950 off the Internet until Start), so that no app can take them; changes the contract of tor and the firewall (FW4). v0 guards the ports instead (`design.md`, section 7.2) | decide with D7: both change the rules for uid 2950 | open |
