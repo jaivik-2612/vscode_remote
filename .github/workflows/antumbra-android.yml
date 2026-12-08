@@ -29,17 +29,17 @@ name: Antumbra Android
 # learned (ANTUMBRA_CI_DESTINATIONS: learning), failing the run once it is
 # strict.
 #
-# A second emulator run on Android 16 QPR2 (36.1, google_apis: the Android
-# version of LineageOS 23.2, with Google services) does the same and does
-# not block the workflow. module-e2e runs the module's boot scripts as root
+# A second emulator run on Android 17 (37.0, aosp_atd: the Android version
+# of LineageOS 24.0, the install's base) does the same and blocks too (CI16,
+# D8). module-e2e runs the module's boot scripts as root
 # on Linux with the real firewall, tor and filter. The app lab (app-lab,
 # not blocking) installs real app stores and apps under Antumbra and
 # records what each did through Tor (artifact antumbra-android-apps-<n>).
 #
 # Artifact antumbra-android-<run number> (14 days, kept under 40 MB):
 # summary.md, verdict.json, leak-report.md and .json, screenshots/,
-# capture/, logs/ and the build jobs' notes (antumbra-android-qpr2-<n> for
-# the second run). The module zip and the Welcome APK are separate
+# capture/, logs/ and the build jobs' notes (antumbra-android-a17-<n> for
+# the Android 17 run). The module zip and the Welcome APK are separate
 # artifacts (5 days). workflow_dispatch works once this file is on the
 # default branch. A newer push to the branch cancels a run still going.
 #
@@ -582,24 +582,13 @@ jobs:
             features: ''
             screenshots: '1'
             limits: ''
-          # LineageOS 23.2 is Android 16 QPR2 (36.1), which Google publishes
-          # only with Google APIs. Not blocking.
-          - name: Android 16 QPR2, google_apis, not blocking
-            suffix: '-qpr2'
-            api-level: '36'
-            image-api: '36.1'
-            target: google_apis
-            optional: true
-            gpu: swiftshader_indirect
-            emulator-build: '16428233'
-            features: ''
-            screenshots: '1'
-            limits: ''
+          # The Android 16 QPR2 job (android-36.1;google_apis, LineageOS 23.2's
+          # Android) was retired in run 66 (CI4): the install takes LineageOS 24.0
+          # (D8), and on that image surfaceflinger restarts the framework every
+          # 20 s (the emulator graphics driver's hasReadColorBufferDma
+          # assertion), with gesture or three-button navigation alike.
           # CI16: LineageOS 24.0, the January install's base, is Android 17.
-          # Google's plain image (no Google services), next to the Android 16
-          # job. Not blocking until it has passed once; the module installs
-          # here only because customize.sh lets API 37 through on the
-          # emulator (the phone stays on Android 16 until then).
+          # Google's image without Google services, next to the Android 16 job.
           # Blocking since run 63: it passed in runs 57, 61 and 63 (CI16, D8).
           - name: Android 17 leak test
             suffix: '-a17'
