@@ -60,6 +60,7 @@ case "$*" in
     "shell pm uninstall org.antumbra.welcome") rm -f "$d/installed"; echo Success ;;
     "shell dpm list-owners")
         if [ -f "$d/owner" ]; then printf '%s\n' '1 owner:' 'User  0: admin=org.antumbra.welcome/.AdminReceiver,DeviceOwner'
+        elif [ -f "$d/owners_silent" ]; then :
         else echo 'no owners'; fi ;;
     "shell dumpsys account") printf '%s\n' 'Accounts history:' 'User UserInfo{0:Owner:c13}:' "  Accounts: $(cat "$d/accounts")" ;;
     "install "*)
@@ -424,6 +425,21 @@ class InstallPhone(unittest.TestCase):
         self.put("accounts", "1")
         r = self.run_script()
         self.assertStopped(r, "the phone has an account")
+        self.assertNothingInstalled()
+
+    def test_android_17_prints_no_owner_line(self):
+        # Android 17's 'dpm list-owners' prints nothing when there is no owner.
+        self.emulator()
+        self.put("apkflags", "DEBUGGABLE HAS_CODE TEST_ONLY")
+        self.put("owners_silent", "")
+        r = self.run_script("--emulator", "--welcome-build", "testonly")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("admin=org.antumbra.welcome/.AdminReceiver,DeviceOwner", r.stdout)
+
+    def test_owner_present(self):
+        self.put("owner", "")
+        r = self.run_script()
+        self.assertStopped(r, "the phone has an owner already")
         self.assertNothingInstalled()
 
     def test_magisk_refuses_the_module(self):

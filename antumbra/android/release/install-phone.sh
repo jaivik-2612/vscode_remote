@@ -425,12 +425,17 @@ fi
 if [ "$DO_WELCOME" = 1 ]; then
 	step "Ready for a device owner: Welcome not installed, no owner, no account"
 	runs "adb -s $SERIAL shell pm path $PKG; dpm list-owners; dumpsys account"
-	expect "(nothing)" "no owners" "Accounts: 0"
+	expect "(nothing)" "no owners   (Android 17: nothing)" "Accounts: 0"
 	if ! dry; then
 		p=$(sh_ pm path "$PKG")
 		[ -z "$p" ] || fail "Welcome is installed already ($p): this script installs it once, on a phone without it"
+		# Android 16 prints 'no owners'; Android 17 prints nothing when there is no owner.
 		o=$(sh_ dpm list-owners)
-		[ "$o" = "no owners" ] || fail "the phone has an owner already: $(printf '%s' "$o" | tr '\n' ' ')"
+		case $o in
+		"" | "no owners") ;;
+		*admin=*) fail "the phone has an owner already: $(printf '%s' "$o" | tr '\n' ' ')" ;;
+		*) fail "'dpm list-owners' answered something unexpected: $(printf '%s' "$o" | tr '\n' ' ')" ;;
+		esac
 		a=$(sh_ dumpsys account | grep 'Accounts: ')
 		[ -n "$a" ] || fail "'dumpsys account' lists no 'Accounts:' line"
 		if printf '%s\n' "$a" | grep -v 'Accounts: 0$' | grep -q .; then
