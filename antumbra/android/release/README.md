@@ -7,6 +7,8 @@ This directory holds the release tooling of Antumbra for Android:
   public keys in `keys/public/`, and `sign.sh`, which signs in CI.
 - [The weekly preview (REL2)](#the-weekly-preview-rel2): the workflow
   `antumbra-preview.yml` and `preview.sh`.
+- [The install script (REL5)](#the-install-script-rel5): `install-phone.sh`,
+  rehearsed by the workflow `antumbra-rehearsal.yml`.
 
 # The LineageOS check (REL1)
 
@@ -335,3 +337,43 @@ testing).
 
 Tests: `cd antumbra/android/release/tests && python3 -B -m unittest -v test_preview`
 (a stand-in `gh` and jq; no network).
+
+# The install script (REL5)
+
+`install-phone.sh` does the install runbook's sections 7 and 8
+(`../docs/install.md`) from the owner's computer, once LineageOS and Magisk
+are on the phone: it checks the module zip and the Welcome APK against
+`SHA256SUMS` and/or `STAGE.md` (and `SHA256SUMS.sig` against
+`keys/public/module-ed25519.pub.pem` when there is one), checks the phone
+(`hotdog`, API 36 or 37, Magisk v31.0, no SIM, no account), installs the
+module with `magisk --install-module`, restarts, checks
+`antumbra.fw.armed`, installs Welcome and makes it the device owner. Each
+step prints its command and its expected result; the first failed check
+stops it. It never uses fastboot, never touches the bootloader and sends
+nothing over the network.
+
+```sh
+bash antumbra/android/release/install-phone.sh --dry-run \
+    --module antumbra-module-<version>.zip --welcome <Welcome APK> --sums SHA256SUMS
+```
+
+Decision D9 (release or testOnly Welcome) is open: the script's switch is
+the line `WELCOME_BUILD=release` under `DECISION D9` at its top (release,
+the recommended answer, by default), or `--welcome-build` for one run.
+`--emulator` installs on the CI emulator the way CI does
+(`build-module.sh --emulator --zip`).
+
+The workflow *Antumbra install rehearsal* (`antumbra-rehearsal.yml`) runs
+the script three times, each on a freshly booted Android 17 emulator (as
+*Antumbra Android*'s Android 17 job boots it), with the newest successful
+build's module and Welcome, and checks after each that the firewall is
+live with a matching `antumbra.fw.armed` and Welcome is the device owner
+(`../ci/rehearse-install.sh`). CI's Welcome is the debug build, which is
+testOnly, so the rehearsal runs `--welcome-build testonly`; the release
+path is covered by the tests. It never blocks *Antumbra Android*.
+
+Tests (a fake adb; OpenSSL 3 for the signature cases):
+
+```sh
+cd antumbra/android/release/tests && python3 -B -m unittest -v test_install_phone
+```

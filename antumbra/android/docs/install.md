@@ -3,7 +3,11 @@
 > **DRAFT. Untested.** Nobody has followed these steps yet. They combine the
 > LineageOS wiki's procedure for `hotdog`, Magisk's documentation and
 > Antumbra's own parts, none of which has run on the phone. Expect changes
-> before the first install, and read everything before starting.
+> before the first install, and read everything before starting. The
+> script for sections 7 and 8 (`release/install-phone.sh`) is rehearsed
+> three times on the Android 17 emulator by the workflow *Antumbra install
+> rehearsal*; the phone's own steps (sections 1 to 6) can only be checked
+> on the phone.
 
 The procedure unlocks the bootloader (which erases the phone), installs
 official LineageOS 24.0 (Android 17), installs Magisk, then the Antumbra module, then the
@@ -27,8 +31,8 @@ only Tor leaves the phone.
 **Phone**
 
 - A OnePlus 7T Pro model HD1910, HD1911, HD1913 or HD1917 (exact match;
-  LineageOS's list). The T-Mobile 7T Pro 5G McLaren (HD1925) is a different
-  phone and is not supported. LineageOS's firmware steps are not for
+  LineageOS's list). The 7T Pro 5G McLaren (HD1925) is a different phone
+  and is not supported. LineageOS's firmware steps are not for
   carrier-branded variants. Check the model on the box or the label as well
   as in Settings: a phone that once ran another system can show another
   model there.
@@ -94,6 +98,39 @@ If LineageOS 24 (Android 17) has reached `hotdog` by then, the project
 decides in its W12 check whether to install 24.0 directly; the module then
 needs a release made for it.
 
+## Reading the expected output
+
+Under each command below is what it prints when it works, and the failure
+messages known from the sources (listed at the end). They come from three
+places:
+
+- **fastboot and adb themselves** (Android's source, `platform/system/core`
+  `fastboot/` and `platform/packages/modules/adb`, read 2026-12-09): the
+  wording and layout of their own lines. fastboot writes its progress to
+  standard error: a 50-column label, then `OKAY [  0.123s]` or `FAILED
+  (...)`, and `Finished. Total time: 0.456s` at the end. Times, sizes and
+  serial numbers differ on every computer; they are written `<...>` here.
+- **The phone's bootloader**, whose answers fastboot prints inside
+  `FAILED (remote: '...')` or as `(bootloader) ...` lines. OnePlus's
+  bootloader is not open source, and nobody has run these steps on this
+  phone yet: its messages are marked **[unconfirmed]** unless a source
+  quotes them.
+- **Android, Magisk and the module** (Android's `dpm` shell command, Magisk
+  v31.0's source and documentation, Antumbra's own scripts).
+
+Anything marked **[unconfirmed]** may read differently on the phone. What
+matters is the word `OKAY` (fastboot) or the success line given; on
+anything else, stop and compare with the step's failure messages. Please
+note what the phone printed where it differs: the runbook is corrected
+from the first install.
+
+On A/B phones like this one, fastboot writes to the slot the bootloader
+names as current and prints the partition with its suffix (`dtbo_a` or
+`dtbo_b`), as long as the bootloader reports the partition as slotted
+(`fastboot getvar has-slot:dtbo`); which of `boot`, `dtbo`, `vbmeta` and
+`recovery` it reports so on `hotdog` is **[unconfirmed]**, so the
+suffix may be missing on some.
+
 ## 0. On the stock phone, before anything is erased
 
 1. Note the model, the OxygenOS version and whether the phone came from a
@@ -116,21 +153,118 @@ needs a release made for it.
 
 ## 1. Unlock the bootloader
 
-From the LineageOS wiki (https://wiki.lineageos.org/devices/hotdog/install):
+From the LineageOS wiki (https://wiki.lineageos.org/devices/hotdog/install).
+The phone runs OxygenOS, with *OEM unlocking* and *USB debugging* on
+(section 0) and the cable connected.
 
-```sh
-adb -d reboot bootloader
-fastboot devices                  # must list the phone
-fastboot oem unlock
-```
+1. Check that the computer sees the phone:
 
-Confirm on the phone with the volume and power keys. The phone erases itself
-and restarts. If `fastboot devices` lists nothing: on Windows, check the
-driver in Device Manager; on Linux, the USB permissions; everywhere, the
-cable and the port.
+   ```sh
+   adb devices
+   ```
+
+   Expected:
+
+   ```
+   List of devices attached
+   <serial>	device
+   ```
+
+   - `<serial>	unauthorized`: unlock the phone's screen and accept *Allow USB
+     debugging?* (tick *Always allow from this computer*), then run it again.
+   - An empty list: on Windows, check the driver in Device Manager; on
+     Linux, the USB permissions (`no permissions` in the list); everywhere,
+     the cable and the port.
+
+2. Restart into the bootloader:
+
+   ```sh
+   adb -d reboot bootloader
+   ```
+
+   Expected: no output; the phone restarts into its bootloader (fastboot)
+   screen. Failures: `error: no devices found` (no phone on USB: step 1);
+   `error: device unauthorized.` followed by three lines about
+   `$ADB_VENDOR_KEYS` and a confirmation dialog (step 1); `error: more than
+   one USB device` (unplug the others). The bootloader can also be started
+   with the keys: power off, then hold Volume Up + Volume Down + Power.
+
+3. Check that fastboot sees it:
+
+   ```sh
+   fastboot devices
+   ```
+
+   Expected, one line (a tab, then a space before `fastboot`):
+
+   ```
+   <serial>	 fastboot
+   ```
+
+   - Nothing at all: fastboot finds no phone in fastboot mode. On Windows,
+     make sure the device appears in Device Manager without a warning
+     triangle and try other drivers until it does; elsewhere, the cable
+     and the port (the wiki suggests a USB 2.0 port or a hub).
+   - On Linux, `no permissions (user <name> is not in the plugdev group);
+     see [http://developer.android.com/tools/device.html]	 fastboot`, or
+     `no permissions (missing udev rules? user is in the plugdev group);
+     see [...]`: fastboot may not open the USB device. The wiki: run
+     `fastboot` as root; the lasting fix is a udev rule for the phone
+     (the URL in the message).
+
+4. Check the bootloader's state (optional, **[unconfirmed]**: not every
+   bootloader answers it):
+
+   ```sh
+   fastboot getvar unlocked
+   ```
+
+   Expected now: `unlocked: no`, then `Finished. Total time: <t>s`.
+
+5. Unlock:
+
+   ```sh
+   fastboot oem unlock
+   ```
+
+   Expected on the computer:
+
+   ```
+   OKAY [  <t>s]
+   Finished. Total time: <t>s
+   ```
+
+   (fastboot prints no label for an `oem` command, so `OKAY` starts the
+   line; the bootloader may add `(bootloader) ...` lines before it.) On the phone, a screen asks whether to unlock the bootloader:
+   choose *UNLOCK THE BOOTLOADER* with the volume keys and confirm with
+   power (the screen's wording is **[unconfirmed]**; whether the computer
+   prints `OKAY` before or after the choice is **[unconfirmed]**). The phone
+   erases itself and restarts; the first start takes a few minutes.
+
+   Failures:
+
+   ```
+   FAILED (remote: 'Device cannot be unlocked for technical reason.')
+   fastboot: error: Command failed
+   ```
+
+   is the refusal reported from OnePlus 7-series phones on OxygenOS 12:
+   go to section 2. Any other `FAILED (remote: '...')` line, followed by
+   `fastboot: error: Command failed`, is the bootloader's own refusal
+   (its texts are **[unconfirmed]** for this phone), for example when
+   *OEM unlocking* is off (section 0, step 5): check it and try again.
+
+6. If the phone does not restart by itself, restart it with `fastboot
+   reboot` (expected: `Rebooting` ... `OKAY [  <t>s]`, then `Finished.
+   Total time: <t>s`). It should now say at every start that the
+   bootloader is unlocked; this is expected.
+
+   With the optional check: `fastboot getvar unlocked` in the bootloader
+   now gives `unlocked: yes` **[unconfirmed]**.
 
 Afterwards, set Android up again without any account, and turn on Developer
-options and USB debugging again.
+options and USB debugging again (Settings, About device, *Build number*
+seven times; then Developer options).
 
 ## 2. If the unlock is refused
 
@@ -139,21 +273,112 @@ with:
 
 ```
 FAILED (remote: 'Device cannot be unlocked for technical reason.')
+fastboot: error: Command failed
 ```
 
 The reports are for the OnePlus 7 Pro (GM1913); whether the 7T Pro does the
-same is **[unknown]**. If it happens:
+same is **[unknown]** (the first line is the reported message; the second
+is what fastboot itself prints after any refusal). The way round is a
+detour through OxygenOS 11: a rollback, which erases the phone, the unlock
+on OxygenOS 11, then OxygenOS 12 again for LineageOS (section 3). Allow a
+further day. Nothing in this section uses Antumbra's files.
 
-1. Stop. Install no update and no other OxygenOS version yet.
-2. Roll back to OxygenOS 11 with OnePlus's full rollback package for the
-   model, as a local install (Settings, About device, the version card,
-   Local install; Developer options must be on). This erases the phone.
-3. Set Android up without any account, turn on OEM unlocking and USB
-   debugging again, and unlock (section 1).
-4. Go back to the latest OxygenOS 12 with its full package (section 3).
+1. **Stop.** Install no update and no other OxygenOS version yet. Leave the
+   bootloader for OxygenOS:
 
-A step-by-step version of this branch, with the expected output of each
-command, is part of the install runbook (W14).
+   ```sh
+   fastboot reboot
+   ```
+
+   Expected:
+
+   ```
+   Rebooting                                          OKAY [  <t>s]
+   Finished. Total time: <t>s
+   ```
+
+2. **Write down where the phone stands**, with USB debugging on:
+
+   ```sh
+   adb shell getprop ro.build.version.release    # 12
+   adb shell getprop ro.build.display.id         # the OxygenOS build
+   adb shell getprop ro.boot.slot_suffix         # _a or _b
+   ```
+
+   Expected: `12`; the build's name (its format, for example
+   `HD1913_11_F.22`, is **[unconfirmed]**); `_a` or `_b`. Turn off
+   *Automatic system updates* in Developer options, so that nothing
+   installs by itself meanwhile (its place on OxygenOS 12 is
+   **[unconfirmed]**).
+
+3. **Download both OnePlus packages for this model**, on the computer, from
+   OnePlus's software-upgrade page (the files table): the full rollback
+   package to OxygenOS 11 and the latest OxygenOS 12 full package. Keep both
+   on the computer: the rollback erases the phone, and the OxygenOS 12
+   package is needed again in step 10. Check each against the MD5 OnePlus
+   lists, and against the SHA-256 in `STAGE.md` once it is recorded:
+
+   ```sh
+   md5sum <package>.zip              # Linux; macOS: md5 <package>.zip;
+                                     # Windows: certutil -hashfile <package>.zip MD5
+   sha256sum <package>.zip           # macOS: shasum -a 256; Windows: certutil -hashfile <package>.zip SHA256
+   ```
+
+   Expected: `<32 hex digits>  <package>.zip` equal to OnePlus's MD5, and
+   `<64 hex digits>  <package>.zip` equal to `STAGE.md`'s SHA-256. A
+   difference: download it again; never install a package that differs.
+
+4. **Back up** anything made on the phone since the last erase: the
+   rollback erases it.
+
+5. **Copy the rollback package to the phone**, into the top folder of its
+   internal storage (where OnePlus's local install looks for it,
+   **[unconfirmed]**):
+
+   ```sh
+   adb push <rollback package>.zip /sdcard/
+   ```
+
+   Expected: `<rollback package>.zip: 1 file pushed, 0 skipped. <rate>
+   MB/s (<bytes> bytes in <t>s)`. `adb: error: failed to stat local file
+   '<rollback package>.zip': No such file or directory`: the file name or
+   folder on the computer is wrong.
+
+6. **Install it as a local install**: Settings, About device, the version
+   card, the menu at the top right, *Local install* (Developer options must
+   be on); choose the package and confirm. OxygenOS says the rollback
+   erases the phone **[unconfirmed]**; accept. The phone installs it and
+   restarts into OxygenOS 11. If *Local install* is missing or refuses the
+   package, stop: the way through OnePlus's own recovery tool is outside
+   this runbook.
+
+7. **Check OxygenOS 11.** Set Android up without any account (no SIM, no
+   Wi-Fi needed), turn on Developer options and USB debugging, then:
+
+   ```sh
+   adb devices                                   # <serial>	device
+   adb shell getprop ro.build.version.release    # 11
+   adb shell getprop ro.boot.slot_suffix         # _a or _b: the other letter
+   ```
+
+   Expected: `11`, and the slot letter other than the one written down in
+   step 2 (an A/B update moves Android to the other slot). Turn *Automatic
+   system updates* off again and install no update from now on.
+
+8. **Turn on OEM unlocking** in Developer options. If it is missing or
+   greyed out, stop and report it (**[unknown]** on this phone).
+
+9. **Unlock: section 1, every step.** Expected now: `OKAY` from `fastboot
+   oem unlock` and the erase. If OxygenOS 11 refuses it too, stop: write
+   down the exact `FAILED (remote: '...')` line; the project decides how
+   to go on (gate G1).
+
+10. **Back to the latest OxygenOS 12**, now unlocked: set Android up again
+    without any account, Developer options and USB debugging on, then
+    section 3 with the OxygenOS 12 full package from step 3, twice, so
+    that both slots hold it.
+
+11. **Go on with section 4.**
 
 ## 3. The Android 12 firmware
 
@@ -162,14 +387,35 @@ the phone before it is installed ("check the Android version, not the vendor
 OS version"). A phone that was unlocked on OxygenOS 10 or 11 is now updated
 to it:
 
-- Install the latest OxygenOS 12 full package as a local install. An A/B
-  update writes only the slot Android is not running from, so install the
-  same full package a second time to put it in both slots (each install moves
-  Android to the other slot; `adb shell getprop ro.boot.slot_suffix` shows
-  which). Whether OxygenOS accepts installing the build it already runs is
-  **[unknown]**.
-- Restart once more and wait a few minutes after the last install, so the
-  update finishes merging before fastboot is used.
+1. Copy the latest OxygenOS 12 full package (the files table; checked as in
+   section 2, step 3) to the top folder of the phone's internal storage and
+   write down the slot:
+
+   ```sh
+   adb push <OxygenOS 12 package>.zip /sdcard/
+   adb shell getprop ro.boot.slot_suffix
+   ```
+
+   Expected: `<OxygenOS 12 package>.zip: 1 file pushed, 0 skipped. ...`;
+   `_a` or `_b`.
+
+2. Install it as a local install (Settings, About device, the version card,
+   the menu, *Local install*). The phone restarts into OxygenOS 12.
+
+3. Check, with USB debugging on:
+
+   ```sh
+   adb shell getprop ro.build.version.release    # 12
+   adb shell getprop ro.boot.slot_suffix         # the other letter
+   ```
+
+4. An A/B update writes only the slot Android is not running from, so
+   install the same full package a second time (steps 1 to 3, the slot
+   letter changing back) to put it in both slots. Whether OxygenOS accepts
+   installing the build it already runs is **[unknown]**.
+
+5. Restart once more and wait a few minutes after the last install, so the
+   update finishes merging before fastboot is used.
 
 LineageOS builds for `hotdog` carry the firmware partitions themselves, so
 later LineageOS updates keep the firmware in step. The wiki's firmware-update
@@ -181,40 +427,105 @@ mode; it is the fallback if the firmware turns out to be older than required.
 
 From the LineageOS wiki, in this order. Do not continue after anything fails.
 Check first that the SIM tray is empty: LineageOS's first boot would
-otherwise go online over mobile data, in the clear.
+otherwise go online over mobile data, in the clear. In a folder that holds
+the build's `dtbo.img`, `vbmeta.img`, `recovery.img` and zip (each checked
+against `STAGE.md` or the download page).
 
-1. Flash the boot-stack partitions of the downloaded build:
+1. Restart into the bootloader and check it is there:
 
    ```sh
-   adb -d reboot bootloader
+   adb -d reboot bootloader          # no output (section 1, step 2)
+   fastboot devices                  # <serial>	 fastboot
+   ```
+
+2. Flash the boot-stack partitions of the downloaded build ("Flashing
+   additional partitions" in the wiki):
+
+   ```sh
    fastboot flash dtbo dtbo.img
+   ```
+
+   Expected:
+
+   ```
+   Sending 'dtbo_a' (<size> KB)                       OKAY [  <t>s]
+   Writing 'dtbo_a'                                   OKAY [  <t>s]
+   Finished. Total time: <t>s
+   ```
+
+   (`dtbo_b` when the current slot is b; see *Reading the expected
+   output*.) Failures: `fastboot: error: cannot load 'dtbo.img': No such
+   file or directory` (the wiki: give the file's full path, or drag the
+   file into the window after `fastboot flash dtbo `); `FAILED (remote:
+   '...')` then `fastboot: error: Command failed` (the bootloader refused;
+   on a locked bootloader Qualcomm's bootloaders answer `Flashing is not
+   allowed in Lock State`, **[unconfirmed]** on this phone: back to
+   section 1); `< waiting for any device >` and nothing more (the phone is
+   not in fastboot mode: step 1).
+
+   ```sh
    fastboot flash vbmeta vbmeta.img
+   ```
+
+   Expected: as for dtbo, with `vbmeta_a` (or `vbmeta_b`). Use the build's
+   `vbmeta.img` as it is, without `--disable-verity` or
+   `--disable-verification`.
+
+   ```sh
    fastboot reboot bootloader
    ```
 
-2. Flash LineageOS Recovery and start it:
+   Expected:
+
+   ```
+   Rebooting into bootloader                          OKAY [  <t>s]
+   Finished. Total time: <t>s
+   ```
+
+   and the phone shows its bootloader screen again.
+
+3. Flash LineageOS Recovery and start it:
 
    ```sh
    fastboot flash recovery recovery.img
    ```
 
-   Then choose *Recovery* in the bootloader's menu (volume keys to move,
-   power to select). LineageOS Recovery shows the LineageOS logo; another
-   recovery means a step was missed.
-3. In recovery: *Factory Reset*, *Format data / factory reset*. This erases
+   Expected:
+
+   ```
+   Sending 'recovery_a' (<size> KB)                   OKAY [  <t>s]
+   Writing 'recovery_a'                               OKAY [  <t>s]
+   Finished. Total time: <t>s
+   ```
+
+   (`recovery_b` on slot b, or `recovery` without a suffix if the
+   bootloader does not report the partition as slotted, **[unconfirmed]**;
+   failures as for dtbo.) Then choose *Recovery* in the bootloader's menu
+   (volume keys to move, power to select). LineageOS Recovery shows the
+   LineageOS logo; another recovery means a step was missed: start this
+   section again.
+4. In recovery: *Factory Reset*, *Format data / factory reset*. This erases
    everything, again. Back to the main menu.
-4. *Apply update*, *Apply from ADB*, then:
+5. *Apply update*, *Apply from ADB*, then:
 
    ```sh
    adb -d sideload lineage-24.0-<date>-nightly-hotdog-signed.zip
    ```
 
-   A signature failure means the file is damaged or not official: download
-   it again. adb may stop at 47% with `adb: failed to read command: Success`
-   (or `No error`, or `Undefined error: 0`); that is normal.
-5. When asked whether to reboot to recovery to install add-ons: *No*. Install
-   no Google Apps or other add-ons.
-6. *Reboot system now*. The first boot can take up to 15 minutes.
+   Expected: a progress line `serving: 'lineage-24.0-<date>-nightly-hotdog-signed.zip'
+   (~<n>%)` counting up, then `Total xfer: 1.00x`. The wiki: adb may
+   instead stop at 47% with `adb: failed to read command: Success` (or `No
+   error`, or `Undefined error: 0`); that is normal, the phone goes on.
+   The phone's screen shows the installation and its result. Failures: a
+   signature failure on the phone (its wording is **[unconfirmed]**) means
+   the file is damaged or not official: download it again and check its
+   SHA-256; `adb: sideload connection failed: <reason>` (recovery is not
+   waiting for a sideload: choose *Apply from ADB* again); `error: no
+   devices found` (the cable, or on Windows the recovery's adb driver).
+6. Recovery then says that a reboot to recovery is needed to install
+   add-ons and asks whether to do it: *No*. Install no Google Apps or
+   other add-ons.
+7. *Reboot system now*. The first boot can take up to 15 minutes.
 
 ## 5. First boot and basic checks
 
@@ -232,9 +543,22 @@ otherwise go online over mobile data, in the clear.
    the carrier learns that this SIM was in this phone. Whether VoLTE
    registers behind the firewall is **[unknown]**.
 3. Settings, About phone: tap *Build number* seven times; turn on *USB
-   debugging* in Developer options. Leave *Rooted debugging* off.
-4. Write down the LineageOS build date; releases name the build they were
-   checked against.
+   debugging* in Developer options. Leave *Rooted debugging* off. Accept
+   *Allow USB debugging?* when the computer connects.
+4. Check the build and write down its date; releases name the build they
+   were checked against:
+
+   ```sh
+   adb devices                                  # <serial>	device
+   adb shell getprop ro.lineage.device          # hotdog
+   adb shell getprop ro.lineage.version         # 24.0-<date>-<type>-hotdog
+   adb shell getprop ro.build.version.sdk       # 37
+   ```
+
+   The version's form is LineageOS's (`vendor/lineage/config/version.mk`:
+   major.minor, the build date, the release type, the device); the type
+   of an official build is `NIGHTLY` **[unconfirmed]**. API 37 is Android
+   17.
 
 ## 6. Magisk v31.0
 
@@ -242,63 +566,210 @@ Following Magisk's installation guide
 (https://github.com/topjohnwu/Magisk/blob/v31.0/docs/install.md). Use
 v31.0, the version Antumbra has read and tested against, not the newest.
 
-1. Install the Magisk APK whose SHA-256 was checked:
+1. Install the Magisk APK whose SHA-256 was checked, and copy the build's
+   own `boot.img` to the phone:
 
    ```sh
    adb install Magisk-v31.0.apk
+   ```
+
+   Expected: `Performing Streamed Install`, then `Success`. A failure reads
+   `adb: failed to install Magisk-v31.0.apk: Failure [<reason>]`.
+
+   ```sh
    adb push boot.img /sdcard/Download/boot.img     # the same build's boot.img
    ```
 
+   Expected: `boot.img: 1 file pushed, 0 skipped. <rate> MB/s (<bytes>
+   bytes in <t>s)`.
+
 2. In the Magisk app: *Install*, *Select and Patch a File*, choose
-   `boot.img`. Then:
+   `boot.img`, *Let's go*. The app's log ends with the name of the patched
+   file, `magisk_patched-31000_<5 letters or digits>.img` in `Download`
+   (Magisk's source; its documentation writes
+   `magisk_patched_[random_strings].img`). Copy it to the computer under a
+   plain name:
 
    ```sh
-   adb pull /sdcard/Download/magisk_patched-<...>.img magisk_patched.img
-   adb -d reboot bootloader
+   adb shell ls /sdcard/Download/
+   adb pull /sdcard/Download/magisk_patched-31000_<xxxxx>.img magisk_patched.img
+   ```
+
+   Expected: the list shows `boot.img` and `magisk_patched-31000_<xxxxx>.img`;
+   then `/sdcard/Download/magisk_patched-31000_<xxxxx>.img: 1 file pulled, 0
+   skipped. <rate> MB/s (<bytes> bytes in <t>s)`. `adb: error: remote object
+   '/sdcard/Download/...' does not exist`: the name was mistyped.
+
+3. Flash it:
+
+   ```sh
+   adb -d reboot bootloader          # no output
    fastboot flash boot magisk_patched.img
+   ```
+
+   Expected:
+
+   ```
+   Sending 'boot_a' (<size> KB)                       OKAY [  <t>s]
+   Writing 'boot_a'                                   OKAY [  <t>s]
+   Finished. Total time: <t>s
+   ```
+
+   (`boot_b` on slot b; failures as in section 4, step 2.)
+
+   ```sh
    fastboot reboot
    ```
 
+   Expected: `Rebooting` ... `OKAY [  <t>s]`, `Finished. Total time:
+   <t>s`; Android starts.
+
    Patch the image on this phone only, never use one patched elsewhere.
-3. Open the Magisk app and accept its environment fix; the phone restarts.
-4. Magisk settings:
+4. Open the Magisk app and accept its environment fix; the phone restarts.
+   Then check from the computer:
+
+   ```sh
+   adb shell magisk -V      # 31000
+   adb shell magisk -v      # 31.0:MAGISK:R
+   ```
+
+   (`-V` and `-v` ask the running Magisk for its version code and version,
+   Magisk's `docs/tools.md` and source.) Anything else, such as
+   `/system/bin/sh: magisk: inaccessible or not found` (the shell's wording
+   **[unconfirmed]**) or `Cannot connect to daemon`, means Magisk is not
+   running: the boot image is not the patched one; repeat steps 2 and 3.
+5. Magisk settings:
    - *Multiuser mode*: **Device owner only**. In Magisk, "owner" means
      Android's first user (user 0), not the device-owner app. This denies
      root to every other Android user, which is where sessions run from W8.
    - If the version offers *Superuser access*, set it to **ADB only** for
-     the install (sections 7 to 9 may need a root shell over the cable,
-     and Magisk asks on the phone each time) and to **Disabled** at the end
-     of section 9. Antumbra does not rely on it.
+     the install (sections 7 to 9 need a root shell over the cable for the
+     module's installer and checks, and Magisk asks on the phone each time)
+     and to **Disabled** at the end of section 9. Antumbra does not rely on
+     it.
    - *Check for updates*: off.
    - Grant root to no app.
 
 ## 7. The Antumbra module
 
+Sections 7 and 8 can be done by the script
+`antumbra/android/release/install-phone.sh` (in a copy of this repository,
+on the computer: bash on Linux or macOS, Git Bash or WSL on Windows) or by
+hand. Both do the same steps and expect the same output.
+
+**With the script.** It checks every file against `SHA256SUMS` or
+`STAGE.md` (and the signature, once the keys exist), checks the phone
+(adb, `ro.lineage.device` `hotdog`, API 36 or 37, Magisk v31.0, no SIM, no
+account), installs the module with Magisk's command line, restarts, checks
+`antumbra.fw.armed`, then installs Welcome and makes it the device owner.
+It prints each step, its command and what it expects, and stops at the
+first difference. It never uses fastboot or touches the bootloader, and
+sends nothing over the network. First, a dry run, which checks the files
+and prints the steps without touching the phone:
+
+```sh
+bash antumbra/android/release/install-phone.sh --dry-run \
+    --module antumbra-module-<version>.zip --welcome <Welcome APK> \
+    --sums SHA256SUMS          # or --stage-md STAGE.md, or both
+bash antumbra/android/release/install-phone.sh \
+    --module antumbra-module-<version>.zip --welcome <Welcome APK> --sums SHA256SUMS
+```
+
+Expected at the end: `install-phone: every step passed.` A stop prints
+`FAILED: <reason>` and `install-phone: stopped at step <n>. Done so far:
+...`; the step's text below says what to do. `--only module` and `--only
+welcome` do one part, to go on after a stop. **Decision D9** is one line
+at the top of the script, `WELCOME_BUILD=release`, marked `DECISION D9`;
+`--welcome-build testonly` overrides it for one run (section 8).
+
+**By hand:**
+
 1. Copy the checked module zip to the phone:
 
    ```sh
-   adb push antumbra-module-<version>.zip /sdcard/Download/
+   adb push antumbra-module-<version>.zip /data/local/tmp/antumbra-module.zip
    ```
 
-2. In the Magisk app: *Modules*, *Install from storage*, choose the zip.
-   The installer refuses any phone that is not a `hotdog` running LineageOS
-   on the Android version its release names, and any file whose SHA-256
-   differs from the zip's list. The module accepts Android 16 (API 36) and
-   Android 17 (API 37, LineageOS 24.0): MOD15 reads Android 17's call
-   record and CI16 runs the leak test on Android 17.
-3. Restart. From now on the firewall is armed before Android starts, saved
-   Wi-Fi networks live only in RAM, mobile data is stored as off for every
-   SIM Android knows, and the network stays closed until the Welcome
-   screen's Start. USB (adb) keeps working for now: it does not go through
-   the network (it ends in section 8).
-4. Check, without root:
+   Expected: `antumbra-module-<version>.zip: 1 file pushed, 0 skipped.
+   <rate> MB/s (<bytes> bytes in <t>s)`.
+
+2. Install it with Magisk's command line, as root (Magisk asks on the
+   phone whether to grant the shell root: grant it). Type the line as it
+   stands: the outer double quotes hand it to the phone, the single quotes
+   hand it to `su` as one command.
+
+   ```sh
+   adb shell "su -c 'magisk --install-module /data/local/tmp/antumbra-module.zip'"
+   ```
+
+   Expected (Magisk's installer, `scripts/util_functions.sh`, then the
+   module's `customize.sh`):
+
+   ```
+   *************
+    Antumbra
+    by Antumbra
+   *************
+   *******************
+    Powered by Magisk
+   *******************
+   - Extracting module files
+   - Antumbra <version>
+   - Device: OnePlus 7T Pro (hotdog)
+   - LineageOS 24.0-<date>-<type>-hotdog
+   - Files checked against SHA256SUMS
+   - The cellular radio stays off from the next start on
+   - Early arming: /data/adb/post-fs-data.d/antumbra-arm.sh
+   - At the next start, every saved Wi-Fi network is forgotten:
+     from then on, Wi-Fi networks are kept in memory only.
+   - The Antumbra Welcome app must be the device owner.
+     Until its Start button is pressed, nothing but tor's own
+     checks run, and tor stays offline.
+   - Done
+   ```
+
+   The module's lines between `- Files checked` and `- Done` may differ
+   by version; only `- Done` at the end counts. Failures: `Run this command
+   with root` (`su` was refused: grant the shell root on the phone, or set
+   *Superuser access* to *ADB only*, section 6); `Incomplete Magisk
+   install` (open the Magisk app and finish its environment fix);
+   `'/data/local/tmp/antumbra-module.zip' does not exist` (step 1); a line
+   starting with `!` and no `- Done`: the module refused, for example `!
+   This module is for the OnePlus 7T Pro (hotdog), not '<device>'.`, `!
+   Android 16 or 17 (API 36 or 37) is required; this is API <n>.`, `!
+   Some files differ from SHA256SUMS. Download the module again.` Then
+   remove the copy: `adb shell rm -f /data/local/tmp/antumbra-module.zip`
+   (no output).
+
+   The installer refuses any phone that is not a `hotdog` running
+   LineageOS on Android 16 (API 36) or Android 17 (API 37, LineageOS
+   24.0), and any file whose SHA-256 differs from the zip's list. Do not
+   create `/data/adb/antumbra-force`: it makes those checks warnings (the
+   script refuses to go on while it exists). Installing from the Magisk
+   app (*Modules*, *Install from storage*) runs the same installer and
+   shows the same lines.
+
+3. Restart:
+
+   ```sh
+   adb reboot
+   ```
+
+   Expected: no output; the phone restarts. From now on the firewall is
+   armed before Android starts, saved Wi-Fi networks live only in RAM,
+   mobile data is stored as off for every SIM Android knows, and the
+   network stays closed until the Welcome screen's Start. USB (adb) keeps
+   working for now: it does not go through the network (it ends in section
+   8).
+4. Check, without root, once Android has started:
 
    ```sh
    adb shell getprop antumbra.fw.armed     # 16 hex digits: the live firewall
    ```
 
-   An empty answer means the firewall is not live: stop, and collect the
-   module's log before the next restart (it is kept in RAM):
+   Expected: one line of 16 hex digits (the first 16 of the live rule set's
+   SHA-256). An empty answer means the firewall is not live: stop, and
+   collect the module's log before the next restart (it is kept in RAM):
    `adb exec-out su -c 'cat /data/adb/antumbra/log/module.log' > module.log`
    (Magisk asks on the phone whether to grant the shell root).
 
@@ -324,14 +795,15 @@ it:
   adb shell "su -c 'ls -l /data/adb/antumbra-cell; cat /data/adb/antumbra-cell'"
   ```
 
-  The second command must show `-rw-------`, `root root` and `phone`.
+  The first prints nothing. The second must show `-rw-------`, `root root`
+  and `phone`.
 - Keep it only for outcome A, or B once FW6 passes, and only if MOD11's
   checks in PH3 read as expected. Otherwise delete it
-  (`adb shell "su -c 'rm -f /data/adb/antumbra-cell'"`); without adb, take
-  the SIM out, remove the module in the Magisk app (its removal deletes
-  the gate), restart and install the module again. A gate deleted during
-  a session holds for the rest of it: written again, it counts from the
-  next start.
+  (`adb shell "su -c 'rm -f /data/adb/antumbra-cell'"`, no output); without
+  adb, take the SIM out, remove the module in the Magisk app (its removal
+  deletes the gate), restart and install the module again. A gate deleted
+  during a session holds for the rest of it: written again, it counts from
+  the next start.
 - Never write `data` on the phone: mobile data through Tor waits for FW9
   and CI12, and until a release says otherwise the module reads `data` as
   `phone` on a phone anyway.
@@ -361,34 +833,85 @@ DOC4 rewrites the rest of this guide's SIM text.
 ## 8. Welcome as device owner
 
 The phone must have no account at this point (`dpm` refuses otherwise).
+With the script (section 7), this section is its last steps; by hand,
+check first:
+
+```sh
+adb shell pm path org.antumbra.welcome     # (nothing: not installed yet)
+adb shell dpm list-owners                  # no owners
+adb shell dumpsys account | grep 'Accounts:'   # Accounts: 0
+```
 
 **adb ends here.** Welcome switches USB debugging off the moment it becomes
 the device owner, and keeps it off at every boot and in every session,
 Administration included (`../welcome/README.md`, Device-owner policies). Do
 everything that needs adb before this step.
 
-Which Welcome build the phone gets is decision D9, taken before RC1
-(`queue.md`):
+**Decision D9** (open, `queue.md`): which Welcome build the phone gets,
+release or testOnly. Until it is taken, the release build is the
+recommended answer and the script's default. The switch is one place: the
+line `WELCOME_BUILD=release` under `DECISION D9` at the top of
+`install-phone.sh`, or `--welcome-build release|testonly` for one run; by
+hand, follow the one block below that matches it.
 
-- **A release build** can only be removed by a factory reset, and replaced
-  only by an app signed with the same key. adb stays off for good:
+- **A release build** (D9 = release) can only be removed by a factory
+  reset, and replaced only by an app signed with the same key. adb stays
+  off for good:
 
   ```sh
   adb install Welcome.apk
+  adb shell setprop debug.antumbra.keep_adb 0     # no output; a release build never reads it
   adb shell dpm set-device-owner org.antumbra.welcome/.AdminReceiver   # adb goes away here
   ```
 
-- **A testOnly build** can be removed again over adb. It honours a test hook
-  that keeps USB debugging on in every session, across restarts, until it
-  is switched off; set it before `dpm`, or it is too late. Use it only for
-  the install sitting, for the consensus copy in section 9: adb on an
-  unlocked, rooted phone is a way in for anyone who holds it.
+- **A testOnly build** (D9 = testonly) can be removed again over adb. It
+  honours a test hook that keeps USB debugging on in every session, across
+  restarts, until it is switched off; set it before `dpm`, or it is too
+  late. Use it only for the install sitting, for the consensus copy in
+  section 9: adb on an unlocked, rooted phone is a way in for anyone who
+  holds it.
 
   ```sh
   adb install -t Welcome.apk
   adb shell setprop debug.antumbra.keep_adb 1        # before set-device-owner
+  adb shell getprop debug.antumbra.keep_adb          # 1
   adb shell dpm set-device-owner org.antumbra.welcome/.AdminReceiver
+  adb shell dpm list-owners
   ```
+
+Expected:
+
+- `adb install`: `Performing Streamed Install`, then `Success`. Failures
+  (adb prints `adb: failed to install Welcome.apk: Failure [<code>...]`):
+  `INSTALL_FAILED_TEST_ONLY` (a testOnly build installed without `-t`: it
+  is not a release build; the D9 switch and the APK disagree);
+  `INSTALL_PARSE_FAILED_NO_CERTIFICATES` (an unsigned APK, such as an
+  unsigned preview's: it cannot be installed); `INSTALL_FAILED_UPDATE_INCOMPATIBLE`
+  (another Welcome with another key is installed). The codes are Android's
+  package manager's; the text after them is **[unconfirmed]**.
+- `dpm set-device-owner` (Android's `DevicePolicyManagerServiceShellCommand`):
+
+  ```
+  Success: Device owner set to package org.antumbra.welcome/.AdminReceiver
+  Active admin set to component org.antumbra.welcome/.AdminReceiver
+  ```
+
+  Failures, printed after `Exception occurred while executing
+  'set-device-owner':` with a Java stack trace:
+  `java.lang.IllegalStateException: Not allowed to set the device owner
+  because there are already some accounts on the device.` (remove the
+  account); `... because there are already several users on the device.`;
+  `Trying to set the device owner, but device owner is already set.` (Android may
+  name both apps in it); `User must be running and unlocked` (Android is still starting:
+  wait a minute and run it again).
+- `dpm list-owners` (testOnly): `1 owner:`, then `User  0:
+  admin=org.antumbra.welcome/.AdminReceiver,DeviceOwner` (Android may add
+  more words after it).
+- Release build: within a minute `adb devices` no longer lists the phone,
+  and every adb command answers `error: device '<serial>' not found` (or
+  `error: no devices/emulators found`). If adb still answers after a
+  minute, Welcome did not switch USB debugging off: do not use the phone,
+  report it.
 
 Welcome becomes the home screen at once, locks the screen to itself, applies
 its policies and turns Wi-Fi off and locks it until Start.
@@ -552,7 +1075,9 @@ the new Android version.
 
 - **The phone does not boot after the module was installed:** while USB
   debugging is on (before section 8, or with the test hook),
-  `adb shell magisk --remove-modules` removes every module and restarts.
+  `adb shell magisk --remove-modules` removes every module and restarts
+  (no output; the phone restarts at once; Magisk allows it from the adb
+  shell without root).
   Otherwise Magisk's Safe Mode (Magisk's FAQ: hold Volume Down from some
   seconds before the boot animation and release it when the animation
   appears) disables every module. **The Safe Mode boot has no firewall**
@@ -590,8 +1115,31 @@ the new Android version.
 - https://wiki.lineageos.org/devices/hotdog/ and its install, firmware-update,
   update and upgrade pages
 - https://download.lineageos.org/api/v2/devices/hotdog/builds
-- Magisk v31.0: `docs/install.md` and `docs/guides.md` in its repository, and
-  its changelog
+- Magisk v31.0: `docs/install.md`, `docs/guides.md`, `docs/tools.md` and
+  `docs/faq.md` in its repository, its changelog, and its source at the
+  v31.0 tag (`scripts/util_functions.sh`'s `install_module`,
+  `native/src/core/magisk.rs` and `daemon.rs` for `magisk -v`, `-V`,
+  `--install-module` and `--remove-modules`, `scripting.cpp`, the app's
+  `MagiskInstaller.kt` for the patched file's name)
+- fastboot's and adb's output: Android's source,
+  https://android.googlesource.com/platform/system/core/+/refs/heads/main/fastboot/
+  (`fastboot.cpp`, `fastboot_driver.cpp`, `task.cpp`, `util.cpp`),
+  https://android.googlesource.com/platform/system/core/+/refs/heads/main/diagnose_usb/diagnose_usb.cpp
+  and https://android.googlesource.com/platform/packages/modules/adb/
+  (`client/commandline.cpp`, `client/adb_install.cpp`,
+  `client/file_sync_client.cpp`, `client/adb_client.cpp`, `transport.cpp`),
+  read 2026-12-09
+- `dpm`'s output: Android's
+  `services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerServiceShellCommand.java`
+  and `DevicePolicyManagerService.java` (frameworks/base), and
+  `BasicShellCommandHandler.java` (frameworks/libs/modules-utils), read
+  2026-12-09
+- The LineageOS wiki's source, https://github.com/LineageOS/lineage_wiki
+  (`_data/devices/hotdog.yml`, `_includes/templates/device_install.md`,
+  `recovery_install_fastboot_nexus.md`, `recovery_install_fastboot_generic.md`,
+  `device_specific/before_recovery_install_boot_stack.md`, the sideload
+  tips), read 2026-12-09; `ro.lineage.version`'s form:
+  `vendor/lineage/config/version.mk` (lineage-24.0)
 - The unlock refusal and the OxygenOS 11 detour: the archived Debian
   project's research (`../../docs/flashing.md`)
 - Antumbra's parts: `../module/README.md`, `../welcome/README.md`,
