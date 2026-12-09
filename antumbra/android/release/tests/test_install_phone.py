@@ -188,12 +188,19 @@ class InstallPhone(unittest.TestCase):
 
     # --- The dry run ---------------------------------------------------------------
 
-    def test_dry_run_release_default(self):
+    def test_dry_run_default_is_testonly(self):
+        # Decision D9 (2026-12-09): the phone gets the testOnly build.
         r = self.run_script("--dry-run")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Welcome build (decision D9): testonly (the D9 default", r.stdout)
+        self.assertIn("install -t " + os.path.basename(self.welcome), r.stdout)
+
+    def test_dry_run_release(self):
+        r = self.run_script("--dry-run", "--welcome-build", "release")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.log(), "", "a dry run never runs adb")
         out = r.stdout
-        self.assertIn("Welcome build (decision D9): release (the recommended default)", out)
+        self.assertIn("Welcome build (decision D9): release (removed only by a factory reset)", out)
         self.assertIn(f"run:      adb -s <serial> install {os.path.basename(self.welcome)}", out)
         self.assertNotIn("install -t", out)
         self.assertIn("setprop debug.antumbra.keep_adb 0", out)
@@ -313,7 +320,7 @@ class InstallPhone(unittest.TestCase):
     # --- The phone --------------------------------------------------------------------------
 
     def test_release_install(self):
-        r = self.run_script()
+        r = self.run_script("--welcome-build", "release")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         log = self.log()
         self.assertIn(f"-s {SERIAL} push {self.module} /data/local/tmp/antumbra-module.zip", log)
@@ -346,13 +353,13 @@ class InstallPhone(unittest.TestCase):
 
     def test_release_mode_with_a_testonly_apk(self):
         self.phone(release=False)
-        r = self.run_script()
+        r = self.run_script("--welcome-build", "release")
         self.assertStopped(r, "adb install failed")
         self.assertNotIn("set-device-owner", self.log())
 
     def test_release_mode_with_a_debuggable_apk(self):
         self.put("apkflags", "DEBUGGABLE HAS_CODE")
-        r = self.run_script()
+        r = self.run_script("--welcome-build", "release")
         self.assertStopped(r, "not a release build: uninstalled again")
         self.assertIn("pm uninstall org.antumbra.welcome", self.log())
         self.assertNotIn("set-device-owner", self.log())
@@ -364,7 +371,7 @@ class InstallPhone(unittest.TestCase):
 
     def test_release_build_that_keeps_adb(self):
         self.put("adb-stays", "")
-        r = self.run_script()
+        r = self.run_script("--welcome-build", "release")
         self.assertStopped(r, "Welcome did not switch USB debugging off")
 
     def test_wrong_device(self):
@@ -456,10 +463,10 @@ class InstallPhone(unittest.TestCase):
         self.assertNotIn(f"install {self.welcome}", self.log())
 
     def test_only_welcome_needs_the_firewall(self):
-        r = self.run_script("--only", "welcome")
+        r = self.run_script("--only", "welcome", "--welcome-build", "release")
         self.assertStopped(r, "the firewall is not live")
         self.put("prop-antumbra.fw.armed", ARMED)
-        r = self.run_script("--only", "welcome")
+        r = self.run_script("--only", "welcome", "--welcome-build", "release")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("--install-module", self.log())
 

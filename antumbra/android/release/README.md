@@ -357,9 +357,9 @@ bash antumbra/android/release/install-phone.sh --dry-run \
     --module antumbra-module-<version>.zip --welcome <Welcome APK> --sums SHA256SUMS
 ```
 
-Decision D9 (release or testOnly Welcome) is open: the script's switch is
-the line `WELCOME_BUILD=release` under `DECISION D9` at its top (release,
-the recommended answer, by default), or `--welcome-build` for one run.
+Decision D9 (release or testOnly Welcome) is decided: testOnly
+(2026-12-09). The script's switch is the line `WELCOME_BUILD=testonly`
+under `DECISION D9` at its top, or `--welcome-build` for one run.
 `--emulator` installs on the CI emulator the way CI does
 (`build-module.sh --emulator --zip`).
 

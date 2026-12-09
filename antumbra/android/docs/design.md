@@ -653,7 +653,7 @@ These are decisions the parts took, each explained in its README:
   Administration included; a debuggable or testOnly Welcome honours the
   property `debug.antumbra.keep_adb`, which CI sets before provisioning so
   that it can drive a session over adb. A release build never reads it.
-  Which build the phone gets is decision D9.
+  Which build the phone gets is decision D9: testOnly (decided 2026-12-09).
 - **tor does not hold its ports before Start.** With `DisableNetwork 1` tor
   opens no TransPort or DNSPort, so 9040 and 9053 are free before Start, in
   offline sessions and while tor restarts. The firewall and the module guard

@@ -679,8 +679,8 @@ Expected at the end: `install-phone: every step passed.` A stop prints
 `FAILED: <reason>` and `install-phone: stopped at step <n>. Done so far:
 ...`; the step's text below says what to do. `--only module` and `--only
 welcome` do one part, to go on after a stop. **Decision D9** is one line
-at the top of the script, `WELCOME_BUILD=release`, marked `DECISION D9`;
-`--welcome-build testonly` overrides it for one run (section 8).
+at the top of the script, `WELCOME_BUILD=testonly`, marked `DECISION D9`;
+`--welcome-build release` overrides it for one run (section 8).
 
 **By hand:**
 
@@ -847,10 +847,10 @@ the device owner, and keeps it off at every boot and in every session,
 Administration included (`../welcome/README.md`, Device-owner policies). Do
 everything that needs adb before this step.
 
-**Decision D9** (open, `queue.md`): which Welcome build the phone gets,
-release or testOnly. Until it is taken, the release build is the
-recommended answer and the script's default. The switch is one place: the
-line `WELCOME_BUILD=release` under `DECISION D9` at the top of
+**Decision D9** (decided 2026-12-09, `queue.md`): which Welcome build the
+phone gets, release or testOnly. The owner chose **testOnly**, the
+script's default. The switch is one place: the
+line `WELCOME_BUILD=testonly` under `DECISION D9` at the top of
 `install-phone.sh`, or `--welcome-build release|testonly` for one run; by
 hand, follow the one block below that matches it.
 

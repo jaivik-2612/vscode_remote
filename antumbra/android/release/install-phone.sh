@@ -58,16 +58,17 @@ export LC_ALL=C
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
 # ======================================================================
-# DECISION D9 (open; queue.md, "Gates and decisions"): which Welcome build
-# the phone gets. Change this line, or use --welcome-build for one run.
-#   release   recommended, the default. Removed only by a factory reset,
-#             updated only with the same key; USB debugging goes off for
-#             good when Welcome becomes the device owner.
-#   testonly  removable over adb; installed with 'adb install -t' and the
-#             test hook debug.antumbra.keep_adb=1, which keeps USB
-#             debugging on for section 9's consensus copy, until it is
-#             switched off.
-WELCOME_BUILD=release
+# DECISION D9 (decided 2026-12-09: testonly; queue.md, "Gates and
+# decisions"): which Welcome build the phone gets. Change this line, or use
+# --welcome-build for one run.
+#   testonly  the owner's choice, the default. Removable over adb;
+#             installed with 'adb install -t' and the test hook
+#             debug.antumbra.keep_adb=1, which keeps USB debugging on for
+#             section 9's consensus copy, until it is switched off.
+#   release   removed only by a factory reset, updated only with the same
+#             key; USB debugging goes off for good when Welcome becomes the
+#             device owner.
+WELCOME_BUILD=testonly
 # ======================================================================
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -307,7 +308,7 @@ is_emulator() {
 if [ "$EMULATOR" = 1 ]; then WHERE='the CI emulator'; else WHERE='the phone (OnePlus 7T Pro, hotdog)'; fi
 printf 'Antumbra install: the module and Welcome on %s\n' "$WHERE"
 printf 'Welcome build (decision D9): %s%s\n' "$WELCOME_BUILD" \
-	"$([ "$WELCOME_BUILD" = release ] && echo ' (the recommended default)' || echo ' (removable; adb kept on by the test hook)')"
+	"$([ "$WELCOME_BUILD" = release ] && echo ' (removed only by a factory reset)' || echo ' (the D9 default: removable; adb kept on by the test hook)')"
 printf 'Parts: %s%s\n' "$ONLY" "$([ "$DRY" = 1 ] && echo '; DRY RUN: nothing is run on the phone')"
 
 step "The lists of checksums, and their signatures"
