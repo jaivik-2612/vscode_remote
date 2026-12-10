@@ -94,7 +94,6 @@ fun WelcomeScreen(
             stringResource(R.string.welcome_intro),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp),
         )
         if (ui.notDeviceOwner) {
             Spacer(Modifier.height(16.dp))

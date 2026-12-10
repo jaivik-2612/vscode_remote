@@ -126,7 +126,7 @@ private fun Started(ui: StatusUi, onWifiSettings: () -> Unit, onAddTile: () -> U
         },
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 8.dp).testTag("status_mode"),
+        modifier = Modifier.testTag("status_mode"),
     )
     if (ui.policyFailures.isNotEmpty()) {
         Spacer(Modifier.height(16.dp))
@@ -177,7 +177,6 @@ private fun Started(ui: StatusUi, onWifiSettings: () -> Unit, onAddTile: () -> U
         stringResource(if (ui.canPowerOff) R.string.power_off_detail_poweroff else R.string.power_off_detail_restart),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 8.dp),
     )
 }
 
