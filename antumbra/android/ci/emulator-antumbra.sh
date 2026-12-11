@@ -1333,6 +1333,47 @@ armed_phase() {
 	fi
 }
 
+# os_tour: screenshots of the rest of the system as the owner would see it
+# (UI3): the home screen (Welcome is the HOME app), the notification shade,
+# quick settings, Settings' main page and Display, recent apps and the lock
+# screen. Pictures only: no check, nothing judged, and each step is bounded.
+# aosp_atd has no Settings app or recents screen, so those are left out there.
+os_tour() {
+	local s
+	wake_screen
+	ash 'input keyevent KEYCODE_HOME' >/dev/null 2>&1
+	sleep 3
+	screenshot tour-home
+	ash 'cmd statusbar expand-notifications' >/dev/null 2>&1
+	sleep 2
+	screenshot tour-notifications
+	ash 'cmd statusbar expand-settings' >/dev/null 2>&1
+	sleep 2
+	screenshot tour-quick-settings
+	ash 'cmd statusbar collapse' >/dev/null 2>&1
+	sleep 1
+	if ! atd_lacks com.android.settings; then
+		for s in SETTINGS:settings DISPLAY_SETTINGS:settings-display SOUND_SETTINGS:settings-sound; do
+			ash "am start -W -a android.settings.${s%%:*}" >/dev/null 2>&1
+			sleep 3
+			screenshot "tour-${s#*:}"
+		done
+		ash 'input keyevent KEYCODE_APP_SWITCH' >/dev/null 2>&1
+		sleep 3
+		screenshot tour-recents
+		ash 'input keyevent KEYCODE_HOME; am force-stop com.android.settings' >/dev/null 2>&1
+		sleep 2
+	fi
+	ash 'input keyevent KEYCODE_SLEEP' >/dev/null 2>&1
+	sleep 2
+	ash 'input keyevent KEYCODE_WAKEUP' >/dev/null 2>&1
+	sleep 2
+	screenshot tour-lock-screen
+	wake_screen
+	ash 'input keyevent KEYCODE_HOME' >/dev/null 2>&1
+	sleep 1
+}
+
 finish() {
 	local rc=$?
 	trap - EXIT
@@ -1410,5 +1451,6 @@ else
 fi
 probes_live
 armed_phase
+os_tour
 # Let tor settle on the reloaded rule set before the evidence is taken.
 sleep 20
