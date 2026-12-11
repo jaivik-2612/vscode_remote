@@ -403,9 +403,9 @@ class TheRealManifest(unittest.TestCase):
                 self.assertTrue(f["mirror"], f["id"])
 
     def test_oxygenos_rows_for_the_installed_model(self):
-        # The install is for HD1911 only: its rollback and latest full package, no other model's.
+        # The install is for HD1911 only, on OxygenOS 12: its latest full package, no rollback, no other model's.
         rows = [f for f in self.m["files"] if f["group"] == "OxygenOS"]
-        self.assertEqual(sorted(f["platform"] for f in rows), ["HD1911", "HD1911"])
+        self.assertEqual([f["platform"] for f in rows], ["HD1911"])
         latest = next(f for f in rows if f["id"] == "oxygenos-oos12-latest-hd1911")
         self.assertNotIn("todo", latest)
         self.assertEqual(len(latest["md5"]), 32)

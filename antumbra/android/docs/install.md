@@ -69,8 +69,7 @@ Two sittings, with the phone usable between them:
 2. Magisk, the module, Welcome and the capture.
 
 Allow 5 to 6 hours in all without failures. If the unlock is refused
-(section 2), the detour through OxygenOS 11 erases the phone again and needs
-a further full day.
+(section 2), the install stops there: the runbook has no way round it.
 
 **Files**, downloaded before starting, each with its SHA-256 written down and
 checked (`sha256sum FILE` on Linux, `shasum -a 256 FILE` on macOS,
@@ -92,7 +91,7 @@ the official URL below and compare the hash.
 | Welcome APK, the build decision D9 chose (release or testOnly, section 8) | Antumbra's release; until then the debug build is staged as `antumbra-welcome-debug.apk` | its SHA-256 in `STAGE.md` of the newest stage run, and its signature once the keys exist (REL3) |
 | Android SDK Platform-Tools r37.0.3: `platform-tools_r37.0.3-win.zip` (8 188 601 bytes), `-linux.zip` (9 571 024), `-darwin.zip` (16 597 626) | Google only: https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip (`-linux.zip`, `-darwin.zip` for Linux and macOS); not copied by the project | SHA-256 Windows `89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d`, Linux `214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1`, macOS `df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6`. A newer version from Google works too; its hash is then not recorded here |
 | Only to extract images from a LineageOS zip by hand (not needed: the build's images are downloaded with it): payload-dumper-go 2.1.0, `payload-dumper-go_2.1.0_windows_amd64.tar.gz`, `_linux_amd64.tar.gz`, `_darwin_arm64.tar.gz` | https://github.com/ssut/payload-dumper-go/releases/tag/2.1.0; also staged | SHA-256 Windows `45483c54bdd9219b8dcdb757256e7ce7a2bf9552d0e43f32e03389a1f0c55b15`, Linux `bbbb53a71955c69272afdef7bc7e83a1bb1770f453d0c21dcaf61a3ba0463c11`, macOS (Apple silicon) `7f78ac6fe7f449c309ac82d85fa2303bb045fa729e0e975e3257c2ce4044715b` (the release's own checksums file) |
-| Only if the unlock is refused: OnePlus's full rollback package to OxygenOS 11 for HD1911 (11.0.5.1, `14.I.31` downgrade), and the latest OxygenOS 12 full package for it (`HD1911_11.F.22_3220_202303231815`, 4 328 752 023 bytes). The project lists them for HD1911 only, the model it installs; another model needs its own packages | OnePlus only: OnePlus's OTA download server, the URL in `release/stage.json`; OnePlus's software-upgrade page no longer lists the 7T Pro, and the rollback's only known URL (on `oxygenos.oneplus.net`, a host that no longer exists) is dead; not copied by the project | OxygenOS 12: MD5 `4eb9c8bf005ad8b76ed0fc23ddc6f6e4`, SHA-256 `677c2bb1a133e72d56f24bed387325468bb15efa8da90154ba55820774802e9b`; the rollback: MD5 `4a3211c0cc5a16df3c632d9060baf7c7` (a community list), SHA-256 **[not recorded yet]**: a live URL is REL6's open part |
+| The latest OxygenOS 12 full package for HD1911 (`HD1911_11.F.22_3220_202303231815`, 4 328 752 023 bytes), for section 3 when the phone is not on it already. The project lists it for HD1911 only, the model it installs; another model needs its own package | OnePlus only: OnePlus's OTA download server, the URL in `release/stage.json` (OnePlus's software-upgrade page no longer lists the 7T Pro); not copied by the project | MD5 `4eb9c8bf005ad8b76ed0fc23ddc6f6e4`, SHA-256 `677c2bb1a133e72d56f24bed387325468bb15efa8da90154ba55820774802e9b` |
 
 If LineageOS 24 (Android 17) has reached `hotdog` by then, the project
 decides in its W12 check whether to install 24.0 directly; the module then
@@ -278,12 +277,12 @@ fastboot: error: Command failed
 
 The reports are for the OnePlus 7 Pro (GM1913); whether the 7T Pro does the
 same is **[unknown]** (the first line is the reported message; the second
-is what fastboot itself prints after any refusal). The way round is a
-detour through OxygenOS 11: a rollback, which erases the phone, the unlock
-on OxygenOS 11, then OxygenOS 12 again for LineageOS (section 3). Allow a
-further day. Nothing in this section uses Antumbra's files.
+is what fastboot itself prints after any refusal). The runbook has no
+detour: OxygenOS 12 is the base, and no older OxygenOS is installed. A
+refusal stops the install here; nothing in this section uses Antumbra's
+files.
 
-1. **Stop.** Install no update and no other OxygenOS version yet. Leave the
+1. **Stop.** Install no update and no other OxygenOS version. Leave the
    bootloader for OxygenOS:
 
    ```sh
@@ -306,79 +305,14 @@ further day. Nothing in this section uses Antumbra's files.
    ```
 
    Expected: `12`; the build's name (its format, for example
-   `HD1913_11_F.22`, is **[unconfirmed]**); `_a` or `_b`. Turn off
+   `HD1911_11_F.22`, is **[unconfirmed]**); `_a` or `_b`. Turn off
    *Automatic system updates* in Developer options, so that nothing
    installs by itself meanwhile (its place on OxygenOS 12 is
    **[unconfirmed]**).
 
-3. **Download both OnePlus packages for this model**, on the computer, from
-   OnePlus's software-upgrade page (the files table): the full rollback
-   package to OxygenOS 11 and the latest OxygenOS 12 full package. Keep both
-   on the computer: the rollback erases the phone, and the OxygenOS 12
-   package is needed again in step 10. Check each against the MD5 OnePlus
-   lists, and against the SHA-256 in `STAGE.md` once it is recorded:
-
-   ```sh
-   md5sum <package>.zip              # Linux; macOS: md5 <package>.zip;
-                                     # Windows: certutil -hashfile <package>.zip MD5
-   sha256sum <package>.zip           # macOS: shasum -a 256; Windows: certutil -hashfile <package>.zip SHA256
-   ```
-
-   Expected: `<32 hex digits>  <package>.zip` equal to OnePlus's MD5, and
-   `<64 hex digits>  <package>.zip` equal to `STAGE.md`'s SHA-256. A
-   difference: download it again; never install a package that differs.
-
-4. **Back up** anything made on the phone since the last erase: the
-   rollback erases it.
-
-5. **Copy the rollback package to the phone**, into the top folder of its
-   internal storage (where OnePlus's local install looks for it,
-   **[unconfirmed]**):
-
-   ```sh
-   adb push <rollback package>.zip /sdcard/
-   ```
-
-   Expected: `<rollback package>.zip: 1 file pushed, 0 skipped. <rate>
-   MB/s (<bytes> bytes in <t>s)`. `adb: error: failed to stat local file
-   '<rollback package>.zip': No such file or directory`: the file name or
-   folder on the computer is wrong.
-
-6. **Install it as a local install**: Settings, About device, the version
-   card, the menu at the top right, *Local install* (Developer options must
-   be on); choose the package and confirm. OxygenOS says the rollback
-   erases the phone **[unconfirmed]**; accept. The phone installs it and
-   restarts into OxygenOS 11. If *Local install* is missing or refuses the
-   package, stop: the way through OnePlus's own recovery tool is outside
-   this runbook.
-
-7. **Check OxygenOS 11.** Set Android up without any account (no SIM, no
-   Wi-Fi needed), turn on Developer options and USB debugging, then:
-
-   ```sh
-   adb devices                                   # <serial>	device
-   adb shell getprop ro.build.version.release    # 11
-   adb shell getprop ro.boot.slot_suffix         # _a or _b: the other letter
-   ```
-
-   Expected: `11`, and the slot letter other than the one written down in
-   step 2 (an A/B update moves Android to the other slot). Turn *Automatic
-   system updates* off again and install no update from now on.
-
-8. **Turn on OEM unlocking** in Developer options. If it is missing or
-   greyed out, stop and report it (**[unknown]** on this phone).
-
-9. **Unlock: section 1, every step.** Expected now: `OKAY` from `fastboot
-   oem unlock` and the erase. If OxygenOS 11 refuses it too, stop: write
-   down the exact `FAILED (remote: '...')` line; the project decides how
-   to go on (gate G1).
-
-10. **Back to the latest OxygenOS 12**, now unlocked: set Android up again
-    without any account, Developer options and USB debugging on, then
-    section 3 with the OxygenOS 12 full package from step 3, twice, so
-    that both slots hold it.
-
-11. **Go on with section 4.**
+3. **Report it**: the exact `FAILED (remote: '...')` line and the three
+   values from step 2. The project decides how to go on (gate G1); the
+   phone stays on OxygenOS 12, usable as it was.
 
 ## 3. The Android 12 firmware
 
@@ -387,9 +321,12 @@ the phone before it is installed ("check the Android version, not the vendor
 OS version"). A phone that was unlocked on OxygenOS 10 or 11 is now updated
 to it:
 
-1. Copy the latest OxygenOS 12 full package (the files table; checked as in
-   section 2, step 3) to the top folder of the phone's internal storage and
-   write down the slot:
+1. Check the latest OxygenOS 12 full package (the files table) on the
+   computer: `md5sum <package>.zip` and `sha256sum <package>.zip` (macOS:
+   `md5`, `shasum -a 256`; Windows: `certutil -hashfile <package>.zip MD5`,
+   `SHA256`) must print the table's MD5 and SHA-256; a difference: download
+   it again, never install a package that differs. Copy it to the top folder
+   of the phone's internal storage and write down the slot:
 
    ```sh
    adb push <OxygenOS 12 package>.zip /sdcard/
@@ -1140,7 +1077,7 @@ the new Android version.
   `device_specific/before_recovery_install_boot_stack.md`, the sideload
   tips), read 2026-12-09; `ro.lineage.version`'s form:
   `vendor/lineage/config/version.mk` (lineage-24.0)
-- The unlock refusal and the OxygenOS 11 detour: the archived Debian
+- The unlock refusal: the archived Debian
   project's research (`../../docs/flashing.md`)
 - Antumbra's parts: `../module/README.md`, `../welcome/README.md`,
   `../ci/README.md`, `../ci/leak_analyser.py` (its usage text)
