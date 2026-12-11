@@ -14,7 +14,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 /*
- * The look (UI1, D14 decided A): LineageOS's own modern Android look.
+ * The look: UI1's Material You colour (D14 first decided A), with UI3's
+ * OxygenOS-style pages on top (D14 changed to B; see [pageColor]).
  *
  * Colour is Material You's: the dynamic scheme Android derives from the
  * wallpaper of the user Welcome runs in (each session's throwaway user, so
@@ -138,6 +139,24 @@ fun antumbraColorScheme(dark: Boolean = isSystemInDarkTheme()): ColorScheme {
             .getOrElse { if (dark) AntumbraDark else AntumbraLight }
     }
 }
+
+/*
+ * UI3, the OxygenOS-style look (D14 changed to B on 2026-12-11: the newer
+ * OxygenOS look, from open parts, in Antumbra's own colours). Settings-style
+ * pages: in light, white cards on a page one tone darker; in dark, a page
+ * close to black with the cards lifted one tone. Both come from the scheme
+ * in use (dynamic or the seed's), so the colours stay Antumbra's.
+ */
+
+/** The page behind the cards and under the bars. */
+@Composable
+fun pageColor(dark: Boolean = isSystemInDarkTheme()): Color =
+    if (dark) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainer
+
+/** A card or a group of rows on [pageColor]. */
+@Composable
+fun cardColor(dark: Boolean = isSystemInDarkTheme()): Color =
+    if (dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLowest
 
 @Composable
 fun AntumbraTheme(content: @Composable () -> Unit) {

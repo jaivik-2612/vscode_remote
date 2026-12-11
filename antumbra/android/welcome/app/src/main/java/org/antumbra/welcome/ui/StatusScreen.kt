@@ -315,7 +315,7 @@ private fun Card(title: String, tag: String, content: @Composable ColumnScope.()
     SectionTitle(title)
     Surface(
         shape = GroupShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = cardColor(),
         modifier = Modifier.fillMaxWidth().testTag(tag),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)

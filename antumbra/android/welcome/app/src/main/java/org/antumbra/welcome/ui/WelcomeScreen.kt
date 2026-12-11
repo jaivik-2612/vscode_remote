@@ -428,7 +428,7 @@ fun PhoneLines(phone: PhoneStatus, ims: (@Composable () -> Unit)? = null) {
 fun TextCard(title: String, texts: List<Int>, tag: String) {
     Surface(
         shape = GroupShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = cardColor(),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(tag),

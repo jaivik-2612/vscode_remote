@@ -42,8 +42,9 @@ class LookTest {
         assertTrue(parts.contains("contentWindowInsets = WindowInsets.safeDrawing"))
         assertTrue(parts.contains(".navigationBarsPadding()"))
         assertTrue(parts.contains(".imePadding()"))
-        // A pinned bar: it never collapses, so nothing but the page moves.
-        assertTrue(parts.contains("TopAppBarDefaults.pinnedScrollBehavior()"))
+        // UI3: OxygenOS's large title, which shrinks to one line as the page scrolls.
+        assertTrue(parts.contains("LargeTopAppBar("))
+        assertTrue(parts.contains("TopAppBarDefaults.exitUntilCollapsedScrollBehavior()"))
         for (code in listOf(welcome, status)) {
             assertTrue(code.contains("ScreenScaffold("))
             assertFalse(code.contains("statusBarsPadding"))
@@ -61,5 +62,17 @@ class LookTest {
         // The emergency card comes before the first choice, and on the status screen before Tor.
         assertTrue(welcome.indexOf("EmergencyCard(") in 0 until welcome.indexOf("R.string.section_internet"))
         assertTrue(status.indexOf("EmergencyCard(") in 0 until status.indexOf("R.string.card_tor"))
+    }
+
+    @Test
+    fun oxygenStylePagesInTheSchemesColours() {
+        // UI3 (D14 changed to B): cards on a page a tone apart, both from the scheme in use.
+        assertTrue(theme.contains("fun pageColor("))
+        assertTrue(theme.contains("fun cardColor("))
+        assertTrue(parts.contains("containerColor = page,"))
+        for (code in listOf(parts, welcome, status, SourceScan.code("ui/EmergencyCard.kt"))) {
+            assertFalse(code.contains("color = MaterialTheme.colorScheme.surfaceContainer,"))
+        }
+        assertTrue(parts.contains("colors = oxygenSwitchColors()"))
     }
 }

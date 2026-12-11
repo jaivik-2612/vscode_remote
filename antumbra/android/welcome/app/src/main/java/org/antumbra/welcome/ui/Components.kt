@@ -34,7 +34,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -46,15 +47,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.antumbra.welcome.R
 
 /**
- * A screen of Welcome (UI1): edge to edge, as Android 16 draws apps, with
- * nothing under a system bar. A pinned top app bar with the screen's
- * [title] (tagged [titleTag]) takes the status bar's inset and turns to the
- * scrolled container colour while the page scrolls under it; it never
- * collapses, so nothing on the page moves but the page itself. The page
+ * A screen of Welcome (UI1, UI3): edge to edge, as Android 16 draws apps,
+ * with nothing under a system bar. A large top app bar with the screen's
+ * [title] (tagged [titleTag]), as OxygenOS's pages have, takes the status
+ * bar's inset and shrinks to one line as the page scrolls up (it grows back
+ * at the top); it stays on the page's colour. The page
  * scrolls between the bars, so no row lies under the status bar. The
  * [bottomBar] is pinned above the navigation bar and the keyboard on a
  * tonal surface that runs under the navigation bar, as its scrim (Android
@@ -69,20 +71,28 @@ fun ScreenScaffold(
     bottomBar: @Composable ColumnScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val page = pageColor()
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = page,
         topBar = {
-            TopAppBar(
-                title = { Text(title, modifier = Modifier.semantics { heading() }.testTag(titleTag)) },
+            LargeTopAppBar(
+                title = {
+                    Text(
+                        title,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() }.testTag(titleTag),
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = page, scrolledContainerColor = page),
                 scrollBehavior = scrollBehavior,
             )
         },
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+            Surface(color = page, modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -115,15 +125,15 @@ fun ScreenScaffold(
 /** Rows are at least this tall: comfortably above the 48 dp touch minimum. */
 val RowMinHeight = 72.dp
 
-/** Large corners for grouped rows, as the archived Welcome screen's boxed lists. */
-val GroupShape = RoundedCornerShape(24.dp)
+/** Rounded corners for cards and grouped rows, as OxygenOS's settings groups (UI3). */
+val GroupShape = RoundedCornerShape(20.dp)
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier
             .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
             .semantics { heading() },
@@ -135,7 +145,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 fun RowGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         shape = GroupShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = cardColor(),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(content = content)
@@ -218,9 +228,20 @@ fun SwitchRow(
     ) {
         RowTexts(title, detail, enabled, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(16.dp))
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled, colors = oxygenSwitchColors())
     }
 }
+
+/** OxygenOS-style switches (UI3): a white thumb on a solid track, no outline; the accent when on. */
+@Composable
+private fun oxygenSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = Color.White,
+    checkedTrackColor = MaterialTheme.colorScheme.primary,
+    checkedBorderColor = Color.Transparent,
+    uncheckedThumbColor = Color.White,
+    uncheckedTrackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+    uncheckedBorderColor = Color.Transparent,
+)
 
 /** A row that shows a value and does nothing when touched. */
 @Composable

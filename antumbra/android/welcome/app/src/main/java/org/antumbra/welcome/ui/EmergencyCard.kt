@@ -54,7 +54,7 @@ fun EmergencyCard(
     SectionTitle(stringResource(R.string.card_emergency))
     Surface(
         shape = GroupShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = cardColor(),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("card_emergency"),
