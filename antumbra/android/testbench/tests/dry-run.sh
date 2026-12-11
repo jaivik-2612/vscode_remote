@@ -59,10 +59,18 @@ settings() {
 
 # --- The settings -----------------------------------------------------------------
 
-out=$(bash "$TB" settings "$HERE/start" 2>/dev/null)
-expect "the start file in the tree: minutes" minutes=60 "$out"
-expect "the start file in the tree: android" android=16 "$out"
-expect "the start file in the tree: module" module=yes "$out"
+# The file in the tree changes with every session asked for: only check that it is read.
+if out=$(bash "$TB" settings "$HERE/start" 2>/dev/null) && grep -q -x -E 'minutes=[0-9]+' <<<"$out" &&
+	grep -q -x -E 'android=1[67]' <<<"$out" && grep -q -x -E 'module=(yes|no)' <<<"$out"; then
+	ok "the start file in the tree: read, its settings valid"
+else
+	bad "the start file in the tree" "$(tr '\n' ' ' <<<"$out")"
+fi
+
+out=$(settings 'minutes=60\nandroid=16\nmodule=yes\n')
+expect "Android 16: minutes" minutes=60 "$out"
+expect "Android 16: android" android=16 "$out"
+expect "Android 16: module" module=yes "$out"
 expect "Android 16: the leak test's image" 'image=android-36;default;x86_64' "$out"
 expect "Android 16: the leak test's emulator build" emulator_build=16428233 "$out"
 expect "Android 16: no extra features" features= "$out"
@@ -206,6 +214,7 @@ shell)
 	'pm path android') echo package:/system/framework/framework-res.apk ;;
 	'am get-started-user-state 0') echo RUNNING_UNLOCKED ;;
 	'cat /proc/sys/kernel/random/boot_id') echo 0b0b0b0b-0000-4000-8000-000000000000 ;;
+	'pidof system_server') echo 709 ;;
 	*) ;;
 	esac
 	;;
