@@ -230,8 +230,9 @@ else
 	bad "phone.sh, module=no" "$(tail -n 5 "$WORK/phone.out")"
 fi
 : >"$sum"
-if PATH=$WORK/bin:$PATH ANTUMBRA_CI_OUT=$WORK/phone TB_MODULE=yes TB_MINUTES=0 GITHUB_STEP_SUMMARY=$sum \
-	timeout 60 bash "$HERE/phone.sh" >"$WORK/phone2.out" 2>&1; then
+# The bench's job sets ANTUMBRA_MODULE_ZIP for the real phone: cleared here, as the case is its absence.
+if env -u ANTUMBRA_MODULE_ZIP "PATH=$WORK/bin:$PATH" "ANTUMBRA_CI_OUT=$WORK/phone" TB_MODULE=yes TB_MINUTES=0 \
+	"GITHUB_STEP_SUMMARY=$sum" timeout 60 bash "$HERE/phone.sh" >"$WORK/phone2.out" 2>&1; then
 	bad "phone.sh, module=yes without the module zip: refused" "accepted"
 elif grep -q 'did not get ready' "$sum" && grep -q 'no module zip' "$WORK/phone2.out"; then
 	ok "phone.sh, module=yes without the module zip: refused, the summary says so"

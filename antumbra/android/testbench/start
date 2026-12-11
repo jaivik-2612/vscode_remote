@@ -6,7 +6,7 @@
 # android  16 or 17
 # module   yes: Antumbra's module and Welcome on the phone; no: plain Android
 #
-# Last start: 2026-12-11 (owner set the password; again after the dry-run fix)
+# Last start: 2026-12-11 (owner set the password; third try, dry-run fixes)
 minutes=60
 android=17
 module=yes
