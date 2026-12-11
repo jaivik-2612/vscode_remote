@@ -6,7 +6,7 @@
 # android  16 or 17
 # module   yes: Antumbra's module and Welcome on the phone; no: plain Android
 #
-# Last start: 2026-12-11 (owner set the password; third try, dry-run fixes)
+# Last start: 2026-12-11 (Android 16: the Android 17 test image showed a black screen)
 minutes=60
-android=17
+android=16
 module=yes
