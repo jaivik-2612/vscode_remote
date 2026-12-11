@@ -143,28 +143,6 @@
    "source": "Google's SDK repository (https://dl.google.com/android/repository/repository2-3.xml lists r37.0.3 with this size and SHA-1); the SHA-256 was computed from Google's download on 2026-12-07, whose SHA-1 matched"
   },
   {
-   "id": "oxygenos-oos11-rollback-hd1910",
-   "group": "OxygenOS",
-   "version": "OxygenOS 11 (rollback package)",
-   "platform": "HD1910",
-   "licence": "proprietary (OnePlus): never mirrored",
-   "redistributable": false,
-   "mirror": false,
-   "source": "OnePlus's software-upgrade page for the OnePlus 7T Pro (oneplus.com, Support, Software upgrade), which lists each build with its size and MD5; it loads that list from OnePlus's store API, which could not be read from the work session on 2026-12-07",
-   "todo": "needed: the official HTTPS URL, size and SHA-256 of the OxygenOS 11 full rollback package for HD1910, the SHA-256 computed from OnePlus's own download and recorded with the MD5 OnePlus publishes; never copied from a third party"
-  },
-  {
-   "id": "oxygenos-oos12-latest-hd1910",
-   "group": "OxygenOS",
-   "version": "OxygenOS 12 (the latest full package)",
-   "platform": "HD1910",
-   "licence": "proprietary (OnePlus): never mirrored",
-   "redistributable": false,
-   "mirror": false,
-   "source": "OnePlus's software-upgrade page for the OnePlus 7T Pro (oneplus.com, Support, Software upgrade), which lists each build with its size and MD5; it loads that list from OnePlus's store API, which could not be read from the work session on 2026-12-07",
-   "todo": "needed: the official HTTPS URL, size and SHA-256 of the latest OxygenOS 12 full package for HD1910, the SHA-256 computed from OnePlus's own download and recorded with the MD5 OnePlus publishes; never copied from a third party"
-  },
-  {
    "id": "oxygenos-oos11-rollback-hd1911",
    "group": "OxygenOS",
    "version": "OxygenOS 11 (rollback package)",
@@ -172,63 +150,23 @@
    "licence": "proprietary (OnePlus): never mirrored",
    "redistributable": false,
    "mirror": false,
-   "source": "OnePlus's software-upgrade page for the OnePlus 7T Pro (oneplus.com, Support, Software upgrade), which lists each build with its size and MD5; it loads that list from OnePlus's store API, which could not be read from the work session on 2026-12-07",
-   "todo": "needed: the official HTTPS URL, size and SHA-256 of the OxygenOS 11 full rollback package for HD1911, the SHA-256 computed from OnePlus's own download and recorded with the MD5 OnePlus publishes; never copied from a third party"
+   "source": "OnePlus's software-upgrade page no longer lists 7T Pro builds (it redirects to a help article, 2026-12-11)",
+   "todo": "needed: a live official HTTPS URL for the OxygenOS 11 full rollback package for HD1911 (11.0.5.1, 14.I.31 downgrade, MD5 4a3211c0cc5a16df3c632d9060baf7c7 by a community list); the only known URL is on oxygenos.oneplus.net, which no longer resolves (2026-12-11). The SHA-256 is computed from OnePlus's own download, never copied"
   },
   {
    "id": "oxygenos-oos12-latest-hd1911",
    "group": "OxygenOS",
-   "version": "OxygenOS 12 (the latest full package)",
+   "name": "HD1911_11.F.22_3220_202303231815.zip",
+   "version": "OxygenOS 12 (the latest full package): 11.F.22, HD1911_11.F.22_3220_202303231815",
    "platform": "HD1911",
+   "url": "https://gauss-componentotacostmanual-sg.allawnofs.com/remove-281cee08e77dac61799725df64b7020c/component-ota/23/03/28/44084675044348df9417b6a4a160c8bb.zip",
+   "size": 4328752023,
+   "sha256": "677c2bb1a133e72d56f24bed387325468bb15efa8da90154ba55820774802e9b",
+   "md5": "4eb9c8bf005ad8b76ed0fc23ddc6f6e4",
    "licence": "proprietary (OnePlus): never mirrored",
    "redistributable": false,
    "mirror": false,
-   "source": "OnePlus's software-upgrade page for the OnePlus 7T Pro (oneplus.com, Support, Software upgrade), which lists each build with its size and MD5; it loads that list from OnePlus's store API, which could not be read from the work session on 2026-12-07",
-   "todo": "needed: the official HTTPS URL, size and SHA-256 of the latest OxygenOS 12 full package for HD1911, the SHA-256 computed from OnePlus's own download and recorded with the MD5 OnePlus publishes; never copied from a third party"
-  },
-  {
-   "id": "oxygenos-oos11-rollback-hd1913",
-   "group": "OxygenOS",
-   "version": "OxygenOS 11 (rollback package)",
-   "platform": "HD1913",
-   "licence": "proprietary (OnePlus): never mirrored",
-   "redistributable": false,
-   "mirror": false,
-   "source": "OnePlus's software-upgrade page for the OnePlus 7T Pro (oneplus.com, Support, Software upgrade), which lists each build with its size and MD5; it loads that list from OnePlus's store API, which could not be read from the work session on 2026-12-07",
-   "todo": "needed: the official HTTPS URL, size and SHA-256 of the OxygenOS 11 full rollback package for HD1913, the SHA-256 computed from OnePlus's own download and recorded with the MD5 OnePlus publishes; never copied from a third party"
-  },
-  {
-   "id": "oxygenos-oos12-latest-hd1913",
-   "group": "OxygenOS",
-   "version": "OxygenOS 12 (the latest full package)",
-   "platform": "HD1913",
-   "licence": "proprietary (OnePlus): never mirrored",
-   "redistributable": false,
-   "mirror": false,
-   "source": "OnePlus's software-upgrade page for the OnePlus 7T Pro (oneplus.com, Support, Software upgrade), which lists each build with its size and MD5; it loads that list from OnePlus's store API, which could not be read from the work session on 2026-12-07",
-   "todo": "needed: the official HTTPS URL, size and SHA-256 of the latest OxygenOS 12 full package for HD1913, the SHA-256 computed from OnePlus's own download and recorded with the MD5 OnePlus publishes; never copied from a third party"
-  },
-  {
-   "id": "oxygenos-oos11-rollback-hd1917",
-   "group": "OxygenOS",
-   "version": "OxygenOS 11 (rollback package)",
-   "platform": "HD1917",
-   "licence": "proprietary (OnePlus): never mirrored",
-   "redistributable": false,
-   "mirror": false,
-   "source": "OnePlus's software-upgrade page for the OnePlus 7T Pro (oneplus.com, Support, Software upgrade), which lists each build with its size and MD5; it loads that list from OnePlus's store API, which could not be read from the work session on 2026-12-07",
-   "todo": "needed: the official HTTPS URL, size and SHA-256 of the OxygenOS 11 full rollback package for HD1917, the SHA-256 computed from OnePlus's own download and recorded with the MD5 OnePlus publishes; never copied from a third party"
-  },
-  {
-   "id": "oxygenos-oos12-latest-hd1917",
-   "group": "OxygenOS",
-   "version": "OxygenOS 12 (the latest full package)",
-   "platform": "HD1917",
-   "licence": "proprietary (OnePlus): never mirrored",
-   "redistributable": false,
-   "mirror": false,
-   "source": "OnePlus's software-upgrade page for the OnePlus 7T Pro (oneplus.com, Support, Software upgrade), which lists each build with its size and MD5; it loads that list from OnePlus's store API, which could not be read from the work session on 2026-12-07",
-   "todo": "needed: the official HTTPS URL, size and SHA-256 of the latest OxygenOS 12 full package for HD1917, the SHA-256 computed from OnePlus's own download and recorded with the MD5 OnePlus publishes; never copied from a third party"
+   "source": "OnePlus's OTA download server (allawnofs.com); OnePlus no longer publishes the list or MD5s, so the URL and MD5 come from a community list of OnePlus 7T Pro builds (third party) and were used only to cross-check: the SHA-256 was computed from OnePlus's own download on 2026-12-11, whose MD5 matched"
   }
  ]
 }

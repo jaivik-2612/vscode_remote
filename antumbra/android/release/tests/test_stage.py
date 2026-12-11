@@ -402,10 +402,13 @@ class TheRealManifest(unittest.TestCase):
             else:
                 self.assertTrue(f["mirror"], f["id"])
 
-    def test_oxygenos_rows_for_each_model(self):
+    def test_oxygenos_rows_for_the_installed_model(self):
+        # The install is for HD1911 only: its rollback and latest full package, no other model's.
         rows = [f for f in self.m["files"] if f["group"] == "OxygenOS"]
-        for model in ("HD1910", "HD1911", "HD1913"):
-            self.assertEqual(len([f for f in rows if f["platform"] == model]), 2, model)
+        self.assertEqual(sorted(f["platform"] for f in rows), ["HD1911", "HD1911"])
+        latest = next(f for f in rows if f["id"] == "oxygenos-oos12-latest-hd1911")
+        self.assertNotIn("todo", latest)
+        self.assertEqual(len(latest["md5"]), 32)
 
     def test_magisk_pinned(self):
         f = next(f for f in self.m["files"] if f["id"] == "magisk")

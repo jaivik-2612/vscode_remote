@@ -111,7 +111,7 @@ the files. It is a separate workflow and never blocks anything.
 | `Magisk-v31.0.apk` | v31.0 | its GitHub release | pinned in `stage.json`: the release publishes none, so it was computed from the release download on 2026-12-07 | yes (GPL-3.0; source: the v31.0 tag) |
 | `payload-dumper-go_2.1.0_{windows_amd64,linux_amd64,darwin_arm64}.tar.gz` | 2.1.0 | its GitHub release | pinned, and compared with the release's own checksums file at every stage | yes (Apache-2.0) |
 | `platform-tools_r37.0.3-{win,linux,darwin}.zip` | r37.0.3 | `dl.google.com` | pinned: computed from Google's download, whose size and SHA-1 equal Google's SDK repository listing | **no** (Android SDK licence) |
-| OxygenOS 11 rollback package and latest OxygenOS 12 full package, for HD1910, HD1911, HD1913 and HD1917 | | OnePlus's software-upgrade page | **TODO**: not recorded yet | **no** (proprietary firmware) |
+| OxygenOS 11 rollback package and latest OxygenOS 12 full package (11.F.22), for HD1911, the model installed (no other model's packages are listed) | | OnePlus's OTA download server | OxygenOS 12: URL, size, MD5 and SHA-256 recorded (2026-12-11); the rollback: **TODO**, its known URL is dead | **no** (proprietary firmware) |
 
 The rule: the project never redistributes proprietary firmware or files
 under a licence that forbids it. `stage.json` marks each row
