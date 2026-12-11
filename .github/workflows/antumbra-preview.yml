@@ -1,0 +1,205 @@
+name: Antumbra preview
+
+# REL2: a weekly preview of Antumbra for Android, the files a person would
+# install: the Magisk module zip and the Welcome APK, with SHA-256 sums,
+# provenance and, from REL3's keys on, signatures.
+#
+#   - The build: the newest successful antumbra-android.yml run on the
+#     branch (as the test bench chooses it, release/preview.sh find-build).
+#     Its module zip is downloaded (artifacts are kept 5 days: an older
+#     build gives no preview, and the summary says so); Welcome is built
+#     here, from the same commit, as a release APK (unsigned).
+#   - Signing (release/sign.sh): with the secrets ANTUMBRA_APP_KEYSTORE,
+#     ANTUMBRA_APP_KEYSTORE_PASSWORD and ANTUMBRA_MODULE_KEY, Welcome and
+#     the module's overlay are signed with the app key and SHA256SUMS with
+#     the module key, each checked against release/keys/public/. Without
+#     them every file is named and labelled "unsigned preview". The secrets
+#     are in the environment of that one step only.
+#   - PROVENANCE.txt (commits, runs, inputs' SHA-256, tool versions), and
+#     GitHub's own build attestation of every file (not blocking: when it
+#     fails, the summary says so).
+#   - Artifact antumbra-preview-<date> (90 days) and the job summary.
+#
+# A separate workflow: it never blocks antumbra-android. A push that changes
+# release/ previews the newest build that has already passed, which can be
+# an earlier commit than the push; PROVENANCE.txt names both.
+#
+# GitHub runs scheduled workflows, and offers "Run workflow", only from the
+# default branch: the weekly run starts once this file is there (it then
+# checks out the Antumbra branch). Until then a push to release/ or to this
+# file starts it.
+
+on:
+  schedule:
+    # Wednesdays 02:37 UTC, off the hour and off-peak.
+    - cron: '37 2 * * 3'
+  workflow_dispatch:
+  push:
+    branches: [claude/tails-mobile-privacy-os-c71ate]
+    paths:
+      - 'antumbra/android/release/**'
+      - '.github/workflows/antumbra-preview.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: antumbra-preview
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ANTUMBRA_BRANCH: claude/tails-mobile-privacy-os-c71ate
+
+jobs:
+  preview:
+    name: preview (module zip, Welcome APK, sums, provenance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      actions: read        # the source run and its artifacts
+      contents: read
+      id-token: write      # GitHub's build attestation (Sigstore)
+      attestations: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || env.ANTUMBRA_BRANCH }}
+          persist-credentials: false
+
+      - name: Directories and the date
+        id: setup
+        run: |
+          {
+            echo "PREVIEW_OUT=$RUNNER_TEMP/preview"
+            echo "PREVIEW_SHA=$(git rev-parse HEAD)"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/preview" "$RUNNER_TEMP/input"
+          echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: The newest successful build of Antumbra Android on the branch
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PREVIEW_BRANCH: ${{ env.ANTUMBRA_BRANCH }}
+        run: |
+          out=$(bash antumbra/android/release/preview.sh find-build) || exit 1
+          printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
+          {
+            echo "SOURCE_RUN_ID=$(sed -n 's/^id=//p' <<<"$out")"
+            echo "SOURCE_RUN_NUMBER=$(sed -n 's/^number=//p' <<<"$out")"
+            echo "SOURCE_SHA=$(sed -n 's/^sha=//p' <<<"$out")"
+            echo "SOURCE_CREATED=$(sed -n 's/^created=//p' <<<"$out")"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: antumbra-android-module-${{ steps.build.outputs.number }}
+          path: ${{ runner.temp }}/input/module
+          run-id: ${{ steps.build.outputs.id }}
+          github-token: ${{ github.token }}
+
+      - name: Check out the source commit (for Welcome)
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.build.outputs.sha }}
+          path: source
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: SDK platform and build tools
+        run: bash antumbra/android/ci/sdk-install.sh platform build-tools
+
+      - name: Welcome release APK (unsigned)
+        working-directory: source/antumbra/android/welcome
+        run: |
+          # No ANTUMBRA_RELEASE_KEYSTORE here: Gradle writes app-release-unsigned.apk.
+          ./gradlew --no-daemon assembleRelease
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          [ -f "$apk" ] || { echo "::error::no $apk"; exit 1; }
+          cp "$apk" "$RUNNER_TEMP/input/welcome-release-unsigned.apk"
+          {
+            echo "WELCOME_SHA=$(git rev-parse HEAD)"
+            echo "GRADLE_DIST=$(sed -n 's/^distributionUrl=//p' gradle/wrapper/gradle-wrapper.properties | sed 's/\\//g')"
+          } >> "$GITHUB_ENV"
+
+      - name: The release tooling's tests and shellcheck
+        run: |
+          shellcheck antumbra/android/release/sign.sh antumbra/android/release/preview.sh
+          shellcheck -s sh antumbra/android/release/keys/generate-keys.sh
+          cd antumbra/android/release/tests
+          python3 -B -m unittest -v test_keys test_sign test_preview
+
+      - name: Provenance
+        env:
+          PREVIEW_SIGNED: >-
+            ${{ secrets.ANTUMBRA_APP_KEYSTORE != '' && secrets.ANTUMBRA_APP_KEYSTORE_PASSWORD != ''
+            && secrets.ANTUMBRA_MODULE_KEY != '' }}
+        run: |
+          zip=$(ls "$RUNNER_TEMP"/input/module/antumbra-module-*.zip)
+          echo "MODULE_ZIP=$zip" >> "$GITHUB_ENV"
+          echo "PREVIEW_SIGNED=$PREVIEW_SIGNED" >> "$GITHUB_ENV"
+          bash antumbra/android/release/preview.sh provenance "$PREVIEW_OUT" "$zip" \
+            "$RUNNER_TEMP/input/welcome-release-unsigned.apk"
+          cat "$PREVIEW_OUT/PROVENANCE.txt"
+
+      # The only step with the keys. sign.sh writes them to a private
+      # temporary folder, removes them on exit, and never prints them.
+      - name: Sign, or label as an unsigned preview; SHA256SUMS; verify
+        env:
+          ANTUMBRA_APP_KEYSTORE: ${{ secrets.ANTUMBRA_APP_KEYSTORE }}
+          ANTUMBRA_APP_KEYSTORE_PASSWORD: ${{ secrets.ANTUMBRA_APP_KEYSTORE_PASSWORD }}
+          ANTUMBRA_MODULE_KEY: ${{ secrets.ANTUMBRA_MODULE_KEY }}
+        run: |
+          sign=antumbra/android/release/sign.sh
+          bash "$sign" apk "$RUNNER_TEMP/input/welcome-release-unsigned.apk" "$PREVIEW_OUT"
+          bash "$sign" module "$MODULE_ZIP" "$PREVIEW_OUT"
+          bash "$sign" sums "$PREVIEW_OUT"
+          if [ "$PREVIEW_SIGNED" = true ]; then
+            [ -f "$PREVIEW_OUT/SHA256SUMS.sig" ] || { echo "::error::the secrets are set but nothing was signed"; exit 1; }
+          else
+            [ ! -f "$PREVIEW_OUT/SHA256SUMS.sig" ] || { echo "::error::signed without the secrets"; exit 1; }
+          fi
+
+      # Verified again with no secret in the environment: only the committed
+      # public keys.
+      - name: Verify (public keys only)
+        run: |
+          bash antumbra/android/release/sign.sh verify "$PREVIEW_OUT" | tee "$RUNNER_TEMP/verify.txt"
+          if [ "$PREVIEW_SIGNED" != true ]; then
+            echo "::warning::unsigned preview: the signing secrets are not set (release/README.md, Signing keys)"
+          fi
+
+      - name: GitHub build attestation (not blocking)
+        id: attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/preview/*
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: antumbra-preview-${{ steps.setup.outputs.date }}
+          path: ${{ runner.temp }}/preview
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        env:
+          ATTESTATION: ${{ steps.attest.outcome }}
+          ARTIFACT_NAME: antumbra-preview-${{ steps.setup.outputs.date }}
+        run: |
+          if [ -f "$RUNNER_TEMP/verify.txt" ]; then
+            bash antumbra/android/release/preview.sh summary "$PREVIEW_OUT" "$RUNNER_TEMP/verify.txt" >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "${SOURCE_RUN_NUMBER:-}" ]; then
+            echo "## Antumbra preview: failed before its checks; no preview this time (see the log)" >> "$GITHUB_STEP_SUMMARY"
+          fi
