@@ -433,7 +433,7 @@ fun TextCard(title: String, texts: List<Int>, tag: String) {
             .fillMaxWidth()
             .testTag(tag),
     ) {
-        Column(Modifier.padding(20.dp)) {
+        Column(Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             texts.forEach {
                 Spacer(Modifier.height(8.dp))

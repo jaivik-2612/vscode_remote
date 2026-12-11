@@ -59,7 +59,7 @@ fun EmergencyCard(
             .fillMaxWidth()
             .testTag("card_emergency"),
     ) {
-        Column(Modifier.padding(20.dp)) {
+        Column(Modifier.padding(16.dp)) {
             val n = emergency.reading
             // One number, or several Android ranks alike (each Android's, in its order).
             val numbers = EmergencyNumbers.shown(n)
