@@ -41,6 +41,10 @@
 # Private material is never printed. Keystore passwords are random (openssl
 # rand), not the passphrase. On any failure everything it wrote is removed.
 #
+# ANTUMBRA_KEYGEN_PASSPHRASE_FILE, when set, names a file whose first line is
+# the passphrase, instead of asking: the one-time key job on GitHub
+# (.github/workflows/antumbra-keys.yml) uses it.
+#
 # Tests only: ANTUMBRA_KEYGEN_TEST_PASSPHRASE, when set, is used as the
 # passphrase instead of asking (release/tests/test_keys.py). Never set it
 # for the real keys.
@@ -109,7 +113,13 @@ read_secret() { # PROMPT: sets SECRET
 	printf '\n' >/dev/tty
 }
 
-if [ -n "${ANTUMBRA_KEYGEN_TEST_PASSPHRASE:-}" ]; then
+if [ -n "${ANTUMBRA_KEYGEN_PASSPHRASE_FILE:-}" ]; then
+	# The one-time key job (antumbra-keys.yml): the passphrase is a GitHub
+	# secret, written by the job to a file only it can read, never echoed.
+	[ -f "$ANTUMBRA_KEYGEN_PASSPHRASE_FILE" ] || die "no passphrase file at $ANTUMBRA_KEYGEN_PASSPHRASE_FILE"
+	IFS= read -r PASSPHRASE <"$ANTUMBRA_KEYGEN_PASSPHRASE_FILE" || [ -n "${PASSPHRASE:-}" ] || PASSPHRASE=
+	unset ANTUMBRA_KEYGEN_PASSPHRASE_FILE
+elif [ -n "${ANTUMBRA_KEYGEN_TEST_PASSPHRASE:-}" ]; then
 	say "TEST MODE: the passphrase comes from ANTUMBRA_KEYGEN_TEST_PASSPHRASE. Never use these keys."
 	PASSPHRASE=$ANTUMBRA_KEYGEN_TEST_PASSPHRASE
 	unset ANTUMBRA_KEYGEN_TEST_PASSPHRASE

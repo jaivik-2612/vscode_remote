@@ -243,6 +243,37 @@ tar -xf keys.tar && cd antumbra-keys-<date> && sha256sum -c MANIFEST.sha256
 `keys/.gitignore` keeps keystores, private PEM files, password files and
 the backup out of the repository as a second guard.
 
+## Making the keys on GitHub (option B: no computer needed)
+
+The owner chose this on 12 Dec 2026. `.github/workflows/antumbra-keys.yml`
+runs `generate-keys.sh` once on a GitHub runner, stores the six secrets
+itself and keeps the encrypted backup as an artifact for one day. Nobody
+sees a private key. All of it is done from a phone's browser:
+
+1. **The passphrase.** Make a passphrase of 20 characters or more (six
+   random words from a password manager's generator are best) and save it
+   in the password manager: it is the only way to open the backup. Add it
+   as the repository secret `ANTUMBRA_KEY_BACKUP_PASSPHRASE`.
+2. **The token.** *Settings > Developer settings > Personal access tokens >
+   Fine-grained tokens > Generate new token*: expiry the next day (Custom),
+   repository access *Only select repositories*, this repository only,
+   repository permission *Secrets: Read and write* (Metadata: read-only is
+   added by itself), nothing else. Add it as the repository secret
+   `ANTUMBRA_SECRETS_TOKEN`.
+3. **Go.** `keys/start` set to `go=yes` and committed starts the job. It
+   refuses if a key secret already exists (keys are never replaced).
+4. **Afterwards.** From the run's page: download *antumbra-keys-backup*
+   and keep it in two places outside GitHub, then delete the artifact;
+   delete the token; delete the two secrets `ANTUMBRA_SECRETS_TOKEN` and
+   `ANTUMBRA_KEY_BACKUP_PASSPHRASE`. The public bundle
+   (*antumbra-keys-public*, kept 7 days) is committed to `keys/public/`,
+   and `keys/start` goes back to `go=no`.
+
+The repository is public: so are the run's logs and, for that day, its
+artifacts. The logs show only public values; the backup is encrypted
+(AES-256, PBKDF2 with 600000 iterations), which is why the passphrase
+must be long and random, and why the artifact is deleted once downloaded.
+
 ## Signing in CI: `sign.sh`
 
 Workflows run `sign.sh` with the app keystore, its password and the module

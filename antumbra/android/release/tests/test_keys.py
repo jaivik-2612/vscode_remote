@@ -311,6 +311,33 @@ class Refusals(unittest.TestCase):
         self.assertIn("shorter than 12", r.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "keys")))
 
+    def test_passphrase_from_a_file(self):
+        # The one-time key job (antumbra-keys.yml) gives the passphrase in a
+        # file; the backup then decrypts with it.
+        pf = os.path.join(self.tmp, "passphrase")
+        with open(pf, "w") as f:
+            f.write(PASSPHRASE + "\n")
+        out = os.path.join(self.tmp, "keys")
+        r = run_generate(out, passphrase=None, env_extra={"ANTUMBRA_KEYGEN_PASSPHRASE_FILE": pf})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn(PASSPHRASE, r.stdout + r.stderr)
+        enc = [n for n in os.listdir(out) if n.endswith(".tar.enc")][0]
+        d = subprocess.run(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "600000", "-md", "sha256",
+                            "-in", os.path.join(out, enc), "-out", os.devnull, "-pass", "pass:" + PASSPHRASE],
+                           capture_output=True)
+        self.assertEqual(d.returncode, 0, d.stderr)
+        shutil.rmtree(out)
+
+    def test_a_short_passphrase_file_is_refused(self):
+        pf = os.path.join(self.tmp, "passphrase")
+        with open(pf, "w") as f:
+            f.write("short\n")
+        out = os.path.join(self.tmp, "keys")
+        r = run_generate(out, passphrase=None, env_extra={"ANTUMBRA_KEYGEN_PASSPHRASE_FILE": pf})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("shorter than 12", r.stderr)
+        self.assertFalse(os.path.exists(out))
+
     def test_a_failure_leaves_nothing(self):
         # A keytool that runs but cannot make a key: the failure comes after
         # the directory, the probe and the passphrase.

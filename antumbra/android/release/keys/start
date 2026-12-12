@@ -1,0 +1,9 @@
+# Antumbra's one-time key job (REL3, option B): .github/workflows/antumbra-keys.yml.
+# Committing a change to this file on the Antumbra branch starts the job. It
+# does anything only when go=yes, and refuses if any of the six signing-key
+# secrets already exists: keys are never replaced.
+#
+# go  yes: make the keys now; no: do nothing
+#
+# Last change: 2026-12-12 (built; waiting for the owner's two secrets and "go")
+go=no
