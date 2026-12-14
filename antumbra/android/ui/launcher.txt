@@ -1,0 +1,14 @@
+# Antumbra's launcher (UI4): Lawnchair, an open-source launcher (GPL-3.0)
+# arranged like OxygenOS's home screen and app drawer, and Lawnicons, its
+# open-source themed icon pack (Apache-2.0).
+#
+# Neither is in F-Droid's main repository; both are in IzzyOnDroid's
+# repository (apt.izzysoft.de/fdroid, an F-Droid-format repository with a
+# signed index). Pinned from that index on 14 Dec 2026: the APK's SHA-256
+# and the SHA-256 of its signing certificate (the Lawnchair team's, the
+# same for both). An APK whose digest or signer differs is never installed.
+#
+# One APK per line: PACKAGE<TAB>VERSION<TAB>URL<TAB>SHA256<TAB>SIGNER_SHA256
+
+app.lawnchair.lawnicons	2.19.0 (27)	https://apt.izzysoft.de/fdroid/repo/app.lawnchair.lawnicons_27.apk	5ed67a0338c207bd0f8c44392dedbae8d0449fef5c8d773a202451d42bbd8cdd	747c3645b357258b2e23e851e53c96747fe0add007e5ba2cd97e8c85572e4dc5
+app.lawnchair	15 Beta 3 (1500020300)	https://apt.izzysoft.de/fdroid/repo/app.lawnchair_1500020300.apk	d4200d0985169fd79ba1bd225d653f2a2fe7b50aa07cb0d05ca64c7623f86059	747c3645b357258b2e23e851e53c96747fe0add007e5ba2cd97e8c85572e4dc5

@@ -360,6 +360,56 @@ downloads() {
 	cp "$DL/downloads.json" "$SDIR/downloads.json"
 }
 
+# launcher_try (UI4): Lawnicons and Lawnchair from ui/launcher.txt,
+# downloaded on the runner from IzzyOnDroid's repository, each installed only
+# when its SHA-256 and its signer's certificate SHA-256 are the pinned ones;
+# then Lawnchair made the home app and its home screen photographed (the
+# drawer follows in home_and_drawer). Pictures and a warning only: nothing
+# here is judged as a pass or a failure of the lab.
+LAUNCHER_LIST=${ANTUMBRA_LAUNCHER_LIST:-$CI_DIR/../ui/launcher.txt}
+launcher_try() {
+	local pkg ver url sha signer apk got cert n=0 why=
+	[ -f "$LAUNCHER_LIST" ] || { check launcher warn "no $LAUNCHER_LIST"; return 0; }
+	mkdir -p "$DL/launcher"
+	while IFS=$'\t' read -r pkg ver url sha signer <&3; do
+		case $pkg in '' | '#'*) continue ;; esac
+		apk=$DL/launcher/$pkg.apk
+		if ! curl -fsSL --retry 2 -m 300 -o "$apk" "$url"; then
+			why="$why $pkg: download failed;"
+			continue
+		fi
+		got=$(sha256sum "$apk" | cut -d ' ' -f 1)
+		cert=$("$APKSIGNER" verify --print-certs "$apk" 2>/dev/null |
+			sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+		if [ "$got" != "$sha" ] || [ "$cert" != "$signer" ]; then
+			why="$why $pkg: SHA-256 $got, signer ${cert:-unread}, not the pinned ones;"
+			rm -f "$apk"
+			continue
+		fi
+		if apk_install "$pkg" "$apk" "$LOGS/$SCEN-launcher-$pkg.txt"; then
+			n=$((n + 1))
+			say "launcher: installed $pkg $ver"
+		else
+			why="$why $pkg: install refused ($APK_INSTALL_DETAIL);"
+		fi
+	done 3<"$LAUNCHER_LIST"
+	if ! ash 'pm path app.lawnchair' | grep -q .; then
+		check launcher warn "Lawnchair not installed:${why:- nothing listed}"
+		return 0
+	fi
+	ash 'cmd role add-role-holder --user 0 android.app.role.HOME app.lawnchair 0' >"$LOGS/$SCEN-launcher-role.txt" 2>&1
+	ash 'cmd role get-role-holders --user 0 android.app.role.HOME' >>"$LOGS/$SCEN-launcher-role.txt" 2>&1
+	ash 'input keyevent KEYCODE_HOME' >/dev/null
+	sleep 5
+	# A first-start screen, if any, stays as it is: nothing is pressed.
+	screenshot launcher-home
+	if grep -q 'app.lawnchair' "$LOGS/$SCEN-launcher-role.txt"; then
+		check launcher ok "$n APK(s) verified and installed; Lawnchair is the home app${why:+;$why}"
+	else
+		check launcher warn "Lawnchair installed, but the HOME role did not take it (see launcher-role.txt)${why:+;$why}"
+	fi
+}
+
 home_and_drawer() {
 	local w h
 	ash 'input keyevent KEYCODE_HOME' >/dev/null
@@ -430,4 +480,5 @@ ash 'input keyevent KEYCODE_HOME' >/dev/null
 sleep 3
 screenshot home
 run_items
+launcher_try
 home_and_drawer
