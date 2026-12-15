@@ -377,7 +377,16 @@ launcher_try() {
 	# it reads the layout only once, when it makes its home screen.
 	ash "settings put secure launcher3.layout.provider $LAUNCHER_LAYOUT" >/dev/null 2>&1
 	ash "content read --uri content://$LAUNCHER_LAYOUT/launcher_layout" >"$LOGS/$SCEN-launcher-layout.xml" 2>&1
-	grep -q '<workspace>' "$LOGS/$SCEN-launcher-layout.xml" || layout_why=" Antumbra's layout was not readable (see launcher-layout.xml), so Lawnchair used its own;"
+	# An outside layout goes through Launcher3's AutoInstallsLayout: only
+	# its 'appicon' entries count, and a layout that adds nothing is
+	# replaced by Lawnchair's own (run 80).
+	if ! grep -q '<workspace>' "$LOGS/$SCEN-launcher-layout.xml"; then
+		layout_why=" Antumbra's layout was not readable (see launcher-layout.xml), so Lawnchair used its own;"
+	elif ! grep -q '<appicon ' "$LOGS/$SCEN-launcher-layout.xml"; then
+		layout_why=" Antumbra's layout named no dock app (see launcher-layout.xml), so Lawnchair used its own;"
+	else
+		layout_why=" Antumbra's layout: $(grep -c '<appicon ' "$LOGS/$SCEN-launcher-layout.xml") dock app(s)"
+	fi
 	while IFS=$'\t' read -r pkg ver url sha signer <&3; do
 		case $pkg in '' | '#'*) continue ;; esac
 		apk=$DL/launcher/$pkg.apk

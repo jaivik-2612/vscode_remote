@@ -3,23 +3,34 @@ package org.antumbra.welcome
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import java.io.FileNotFoundException
 import kotlin.concurrent.thread
 
 /**
  * content://org.antumbra.welcome.launcher/launcher_layout: Antumbra's
- * first home screen for Lawnchair (UI4), the file res/raw/launcher_layout.
+ * first home screen for Lawnchair (UI4).
  *
  * Lawnchair, like the Launcher3 it comes from, reads this once, when it
  * makes its home screen for the first time, if Settings.Secure
  * launcher3.layout.provider names [AUTHORITY]. It adds query parameters
  * (version, gridWidth, gridHeight, hotseatSize); the layout is the same for
  * every grid. Exported with no permission because the launcher is another
- * app; the file holds no state and nothing about the phone or its owner.
+ * app; it holds no state and nothing about the owner, only which of the
+ * phone's own apps open the dialer, messages, contacts and the camera.
  * Read-only: no query, insert, update or delete.
+ *
+ * Launcher3 parses an outside layout with AutoInstallsLayout, which knows
+ * `appicon` (a package and an activity) but not the `resolve`/`favorite`
+ * tags of its built-in layouts: run 80's layout of those added nothing,
+ * and Lawnchair fell back to its own first screen, YouTube included. So
+ * the layout is made when it is read, from the apps that answer each
+ * job's intent here, and names their launcher activities.
  */
 class LayoutProvider : ContentProvider() {
 
@@ -28,7 +39,7 @@ class LayoutProvider : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (uri.authority != AUTHORITY || uri.path != "/$PATH") throw FileNotFoundException("Unknown URI: $uri")
         if (mode != "r") throw FileNotFoundException("Read-only: $uri")
-        val bytes = requireNotNull(context).resources.openRawResource(R.raw.launcher_layout).use { it.readBytes() }
+        val bytes = layoutXml(dockApps(requireNotNull(context).packageManager)).toByteArray(Charsets.UTF_8)
         val (read, write) = ParcelFileDescriptor.createPipe()
         thread(name = "antumbra-layout") {
             ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(bytes) }
@@ -60,5 +71,48 @@ class LayoutProvider : ContentProvider() {
 
         /** The Settings.Secure key Lawnchair reads the authority from. */
         const val SETTING = "launcher3.layout.provider"
+
+        /** The dock's jobs, in order: phone, messages, contacts, camera. */
+        private fun dockIntents(): List<Intent> = listOf(
+            Intent(Intent.ACTION_DIAL),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CONTACTS),
+            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+        )
+
+        /**
+         * (package, launcher activity) of the app that answers each job,
+         * in the dock's order; a job no single app answers (none, or the
+         * chooser) is left out, and so is an app already in the dock.
+         */
+        fun dockApps(pm: PackageManager): List<Pair<String, String>> {
+            val out = mutableListOf<Pair<String, String>>()
+            for (intent in dockIntents()) {
+                val pkg = pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+                if (pkg == null || pkg == "android" || out.any { it.first == pkg }) continue
+                val cls = pm.getLaunchIntentForPackage(pkg)?.component?.className ?: continue
+                out += pkg to cls
+            }
+            return out
+        }
+
+        /**
+         * The layout: the given apps in the dock (container -101, the
+         * hotseat; screen is the position), nothing on the home screen.
+         * No Google folder, no widget, no web search.
+         */
+        fun layoutXml(apps: List<Pair<String, String>>): String = buildString {
+            append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
+            append("<!-- Antumbra's first home screen (UI4): the dock only. -->\n")
+            append("<workspace>\n")
+            apps.forEachIndexed { i, (pkg, cls) ->
+                append("    <appicon container=\"-101\" screen=\"$i\" x=\"$i\" y=\"0\" ")
+                append("packageName=\"${xml(pkg)}\" className=\"${xml(cls)}\" />\n")
+            }
+            append("</workspace>\n")
+        }
+
+        private fun xml(s: String): String =
+            s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
     }
 }
