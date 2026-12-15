@@ -368,6 +368,7 @@ downloads() {
 # here is judged as a pass or a failure of the lab.
 LAUNCHER_LIST=${ANTUMBRA_LAUNCHER_LIST:-$CI_DIR/../ui/launcher.txt}
 LAUNCHER_LAYOUT=org.antumbra.welcome.launcher
+LAUNCHER_PREFS=$CI_DIR/../ui/lawnchair-prefs.sh
 launcher_try() {
 	local pkg ver url sha signer apk got cert n=0 why='' layout_why=''
 	[ -f "$LAUNCHER_LIST" ] || { check launcher warn "no $LAUNCHER_LIST"; return 0; }
@@ -413,6 +414,16 @@ launcher_try() {
 		check launcher warn "Lawnchair not installed:${why:- nothing listed}"
 		return 0
 	fi
+	# Antumbra's first Lawnchair settings (the dock's search bar off: in
+	# run 83 it showed YouTube's logo), written before Lawnchair first starts.
+	local prefs=/data/local/tmp/antumbra-lawnchair-prefs.sh prefs_said
+	if timeout 30 adb -s "$ANTUMBRA_SERIAL" push "$LAUNCHER_PREFS" "$prefs" >/dev/null 2>&1; then
+		prefs_said=$(ash "sh $prefs app.lawnchair")
+	else
+		prefs_said="lawnchair-prefs: could not be copied to the emulator"
+	fi
+	printf '%s\n' "$prefs_said" >"$LOGS/$SCEN-launcher-prefs.txt"
+	say "$prefs_said"
 	ash 'cmd role add-role-holder --user 0 android.app.role.HOME app.lawnchair 0' >"$LOGS/$SCEN-launcher-role.txt" 2>&1
 	ash 'cmd role get-role-holders --user 0 android.app.role.HOME' >>"$LOGS/$SCEN-launcher-role.txt" 2>&1
 	ash 'input keyevent KEYCODE_HOME' >/dev/null
@@ -420,7 +431,7 @@ launcher_try() {
 	# A first-start screen, if any, stays as it is: nothing is pressed.
 	screenshot launcher-home
 	if grep -q 'app.lawnchair' "$LOGS/$SCEN-launcher-role.txt"; then
-		check launcher ok "$n APK(s) verified and installed; Lawnchair is the home app${layout_why:+;$layout_why}${why:+;$why}"
+		check launcher ok "$n APK(s) verified and installed; Lawnchair is the home app${layout_why:+;$layout_why}; ${prefs_said#lawnchair-prefs: }${why:+;$why}"
 	else
 		check launcher warn "Lawnchair installed, but the HOME role did not take it (see launcher-role.txt)${why:+;$why}"
 	fi
