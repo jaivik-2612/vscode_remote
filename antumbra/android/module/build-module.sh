@@ -384,17 +384,21 @@ MD=/data/adb/modules/antumbra
 # address, data "ANTUMARM" and a nonce (ping -p), waited for before the
 # script arms. Whatever a capture records has passed netfilter, so a marker
 # it holds was sent before the arm: the leak analyser takes the last one as
-# the cutoff, without the adb latency in the host's stamp (run 80).
+# the cutoff, without the adb latency in the host's stamp (run 80). It is
+# sent before "stop" too: in run 82 no marker sent after it reached either
+# capture (stopping the framework can take the routes away), and the one
+# before it still beats the host's stamp. A ping that gets no reply says so
+# in this log.
 ARM_MARK=
 if [ -n "${ANTUMBRA_EVENTS:-}" ]; then
 	printf 'post_fs_data_start\t%s\t\n' "$(date +%s.%N)" >>"$ANTUMBRA_EVENTS"
 	nonce=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
 	printf 'arm_marker\t%s\t%s\n' "$(date +%s.%N)" "$nonce" >>"$ANTUMBRA_EVENTS"
-	ARM_MARK="for i in \$(ip -o -4 addr show | awk '\$2 != \"lo\" { sub(\"@.*\", \"\", \$2); print \$2 }' | sort -u); do toybox timeout 2 ping -c 1 -W 1 -I \"\$i\" -p 414e54554d41524d$nonce 10.0.2.2 >/dev/null 2>&1 & done; wait; "
+	ARM_MARK="for i in \$(ip -o -4 addr show | awk '\$2 != \"lo\" { sub(\"@.*\", \"\", \$2); print \$2 }' | sort -u); do toybox timeout 2 ping -c 1 -W 1 -I \"\$i\" -p 414e54554d41524d$nonce 10.0.2.2 >/dev/null 2>&1 || echo \"arm marker: no reply on \$i\" & done; wait; "
 fi
 if [ "$RESTART" = 1 ]; then
 	say "emulator: stop framework, post-fs-data.sh, start framework"
-	emu shell "stop; ${ARM_MARK}sh $MD/post-fs-data.sh; start"
+	emu shell "${ARM_MARK}stop; ${ARM_MARK}sh $MD/post-fs-data.sh; start"
 	emu wait-for-device
 else
 	say "emulator: post-fs-data.sh"

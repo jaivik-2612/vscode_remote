@@ -559,7 +559,10 @@ job's intent on this phone, named by its launcher activity (`appicon`).
 It is made when it is read. Launcher3 parses an outside layout with
 `AutoInstallsLayout`, which skips the `resolve`/`favorite` tags of its
 built-in layouts: run 80's fixed file of those added nothing, and
-Lawnchair fell back to its own first screen. Lawnchair's own Google
+Lawnchair fell back to its own first screen. The dock is named
+`container="hotseat"` with `rank` for the position: run 82's
+`container="-101"` (the number the built-in layouts use) was read as the
+home screen, and the dock stayed empty. Lawnchair's own Google
 folder (Search, Gmail, Maps, YouTube and others) is left out, at the
 owner's word on 15 Dec 2026. The browser's place waits for Tor Browser
 (APP1). The provider is exported with no permission because the launcher

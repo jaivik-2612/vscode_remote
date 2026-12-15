@@ -97,8 +97,11 @@ class LayoutProvider : ContentProvider() {
         }
 
         /**
-         * The layout: the given apps in the dock (container -101, the
-         * hotseat; screen is the position), nothing on the home screen.
+         * The layout: the given apps in the dock, nothing on the home
+         * screen. An outside layout names the dock container="hotseat" with
+         * rank for the position (AutoInstallsLayout.parseContainerAndScreen);
+         * the number -101 is read as the home screen, which in run 82 left
+         * the dock empty.
          * No Google folder, no widget, no web search.
          */
         fun layoutXml(apps: List<Pair<String, String>>): String = buildString {
@@ -106,7 +109,7 @@ class LayoutProvider : ContentProvider() {
             append("<!-- Antumbra's first home screen (UI4): the dock only. -->\n")
             append("<workspace>\n")
             apps.forEachIndexed { i, (pkg, cls) ->
-                append("    <appicon container=\"-101\" screen=\"$i\" x=\"$i\" y=\"0\" ")
+                append("    <appicon container=\"hotseat\" rank=\"$i\" x=\"$i\" y=\"0\" ")
                 append("packageName=\"${xml(pkg)}\" className=\"${xml(cls)}\" />\n")
             }
             append("</workspace>\n")

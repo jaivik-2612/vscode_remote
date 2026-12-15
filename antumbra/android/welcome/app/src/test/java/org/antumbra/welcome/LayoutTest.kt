@@ -24,11 +24,16 @@ class LayoutTest {
         assertTrue(xml.trimEnd().endsWith("</workspace>"))
         assertTrue(
             xml.contains(
-                "<appicon container=\"-101\" screen=\"0\" x=\"0\" y=\"0\" packageName=\"com.android.dialer\" " +
+                "<appicon container=\"hotseat\" rank=\"0\" x=\"0\" y=\"0\" packageName=\"com.android.dialer\" " +
                     "className=\"com.android.dialer.main.impl.MainActivity\" />",
             ),
         )
-        assertTrue(xml.contains("screen=\"1\" x=\"1\" y=\"0\" packageName=\"com.android.messaging\""))
+        assertTrue(xml.contains("rank=\"1\" x=\"1\" y=\"0\" packageName=\"com.android.messaging\""))
+        // The dock is named, not numbered: AutoInstallsLayout reads -101 or
+        // a missing container as the home screen (run 82).
+        assertEquals(2, Regex("container=\"hotseat\"").findAll(xml).count())
+        assertFalse(xml.contains("-101"))
+        assertFalse(xml.contains("screen="))
         assertEquals(2, Regex("<appicon ").findAll(xml).count())
         // Not the built-in parser's tags (AutoInstallsLayout skips them), and
         // nothing but the dock.
