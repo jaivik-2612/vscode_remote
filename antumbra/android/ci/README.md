@@ -578,7 +578,20 @@ script arms. A capture records a frame only after it has passed netfilter,
 and the armed firewall would drop the marker, so every marker a capture
 holds was sent before the arm: in a capture that holds one (within 15 s
 of the host-time cutoff), the cutoff is the last one's own time, in that
-capture's clock, with no margin. It is still never late.
+capture's clock, with no margin. It is still never late. Runs 82 to 84
+showed the marker cannot get out: the CI keeps the network off until after
+the arm, so the pings had no route (sent before `stop` too, and as a
+link-local ICMPv6 echo request to ff02::1, they still never showed), and
+their time-outs only widened the gap: run 84 judged run 80's packet again
+on both images. `build-module.sh` no longer sends them (the analyser still
+reads one if a capture holds it). Instead
+`post-fs-data.sh` stamps the device's clock, to the nanosecond, just
+before it arms, and logs it ("firewall armed: ... (arming began at T)").
+The capture inside the guest runs on that clock: when its clock marker
+placed it and the stamp is within 15 s after the host-time cutoff, the
+stamp is its cutoff, with no margin. A frame before it was sent before
+arming began; every frame from it on counts. The emulator's capture
+(eth0) keeps the host-time cutoff.
 `--judge-from-start` judges every packet instead (a capture on the phone,
 which has neither marker nor arm event).
 

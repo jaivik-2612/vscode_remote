@@ -212,6 +212,7 @@ ARM_MARKER_WINDOW = 15.0
 # (the arm cutoff's margin is 1 s, the armed window's 0.5 s).
 DEVICE_CLOCK_TOLERANCE = 0.5
 # The module's log line written once 'antumbra-fw arm' has succeeded.
+_ARM_START_RE = re.compile(r"^\S+ post-fs-data: firewall armed\b.*\(arming began at (\d+\.\d+)\)")
 _MODULE_ARM_RE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) post-fs-data: firewall armed\b")
 # The phone's own network: RFC 1918, shared (carrier-grade NAT), link-local,
 # unique-local and site-local addresses. Python's is_private is wider (it
@@ -474,6 +475,17 @@ def load_module_arm(path):
             if m:
                 return datetime.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%SZ").replace(
                     tzinfo=datetime.timezone.utc).timestamp()
+    return None
+
+
+def load_arm_start(path):
+    """The device time, to the nanosecond, at which post-fs-data.sh began
+    to arm (its "firewall armed ... (arming began at T)" line), or None."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            m = _ARM_START_RE.match(line)
+            if m:
+                return float(m.group(1))
     return None
 
 
@@ -1285,6 +1297,12 @@ def analyse(args):
     elif args.arm_event:
         arm_host = event_time(events, args.arm_event)
         arm_nonces = arm_marker_nonces(events)
+        arm_start = None
+        if args.module_log:
+            try:
+                arm_start = load_arm_start(args.module_log)
+            except OSError:
+                arm_start = None
         if arm_host is not None and caps:
             for ci, (d, pk) in enumerate(caps):
                 c = d["clock"]
@@ -1299,10 +1317,21 @@ def analyse(args):
                 # clock: a cutoff that is still never late, without the
                 # host's stamp's seconds of adb latency.
                 marks = [p.ts for p in pk if is_arm_marker(p, arm_nonces)]
-                if marks and cutoffs[ci] < max(marks) <= cutoffs[ci] + margin + ARM_MARKER_WINDOW:
+                host_cutoff, window = cutoffs[ci], margin + ARM_MARKER_WINDOW
+                if marks and host_cutoff < max(marks) <= host_cutoff + window:
                     cutoffs[ci] = max(marks) + 1e-6
                     margin = 0.0
                     d["arm_marker"] = len(marks)
+                # The module's own stamp, taken just before it arms, by the
+                # device's clock: the capture inside the guest runs on that
+                # clock, so from the stamp on every frame counts, and one
+                # before it was sent before arming began (run 84). Only for
+                # a capture whose clock the marker placed.
+                if (arm_start is not None and d["kind"] == "guest" and c["source"] == "marker"
+                        and max(cutoffs[ci], host_cutoff) < arm_start <= host_cutoff + window):
+                    cutoffs[ci] = arm_start
+                    margin = 0.0
+                    d["arm_start"] = arm_start
                 d.update({"cutoff": cutoffs[ci], "margin": margin,
                           "cutoff_t": t_of(cutoffs[ci] - c["offset"])})
             earliest = min(cutoffs[ci] - caps[ci][0]["clock"]["offset"] for ci in cutoffs)
@@ -1854,7 +1883,8 @@ def scenario_md(s):
             extra.append("Clock: no marker")
         if c.get("cutoff_t") is not None:
             extra.append("arm cutoff at t+%.1f s (%s)" % (
-                c["cutoff_t"], "the arm marker" if c.get("arm_marker") else "margin %.1f s" % c.get("margin", 0)))
+                c["cutoff_t"], ("the module's stamp just before arming" if c.get("arm_start") else
+                 "the arm marker" if c.get("arm_marker") else "margin %.1f s" % c.get("margin", 0))))
         if (c.get("totals") or {}).get("loopback"):
             extra.append("%d loopback frame(s) left out" % c["totals"]["loopback"])
         if c.get("tcpdump"):

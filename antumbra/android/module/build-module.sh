@@ -379,32 +379,19 @@ MD=/data/adb/modules/antumbra
 # For the CI's leak test: the host time just before the step that arms the
 # firewall, a lower bound of the arm that is seconds, not the whole push and
 # install, before it (ci/README.md, "The clock and the arm cutoff").
-# Then, in the shell that runs post-fs-data.sh, the arm marker: an ICMP echo
-# request to the emulator's host alias from each interface with an IPv4
-# address, data "ANTUMARM" and a nonce (ping -p), waited for before the
-# script arms. Whatever a capture records has passed netfilter, so a marker
-# it holds was sent before the arm: the leak analyser takes the last one as
-# the cutoff, without the adb latency in the host's stamp (run 80). It is
-# sent before "stop" too, and as an ICMPv6 echo request to ff02::1 (the
-# link's all-nodes group) from each interface with a link-local address:
-# the CI keeps the network off until after the arm, so in runs 82 and 83
-# the pings to 10.0.2.2 had no route and reached neither capture; a
-# link-local one needs none, and the capture inside the guest records it.
-# A ping to 10.0.2.2 that gets no reply says so in this log.
-ARM_MARK=
+# post-fs-data.sh logs its own stamp, by the device's clock, just before it
+# arms. The arm marker pings sent here until run 84 never got out (no route
+# before the arm) and their time-outs only widened the gap, so they are gone.
 if [ -n "${ANTUMBRA_EVENTS:-}" ]; then
 	printf 'post_fs_data_start\t%s\t\n' "$(date +%s.%N)" >>"$ANTUMBRA_EVENTS"
-	nonce=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
-	printf 'arm_marker\t%s\t%s\n' "$(date +%s.%N)" "$nonce" >>"$ANTUMBRA_EVENTS"
-	ARM_MARK="for i in \$(ip -o -4 addr show | awk '\$2 != \"lo\" { sub(\"@.*\", \"\", \$2); print \$2 }' | sort -u); do toybox timeout 2 ping -c 1 -W 1 -I \"\$i\" -p 414e54554d41524d$nonce 10.0.2.2 >/dev/null 2>&1 || echo \"arm marker: no reply on \$i\" & done; for i in \$(ip -o -6 addr show scope link | awk '{ sub(\"@.*\", \"\", \$2); print \$2 }' | sort -u); do toybox timeout 2 ping6 -c 1 -W 1 -I \"\$i\" -p 414e54554d41524d$nonce ff02::1 >/dev/null 2>&1 & done; wait; "
 fi
 if [ "$RESTART" = 1 ]; then
 	say "emulator: stop framework, post-fs-data.sh, start framework"
-	emu shell "${ARM_MARK}stop; ${ARM_MARK}sh $MD/post-fs-data.sh; start"
+	emu shell "stop; sh $MD/post-fs-data.sh; start"
 	emu wait-for-device
 else
 	say "emulator: post-fs-data.sh"
-	emu shell "${ARM_MARK}sh $MD/post-fs-data.sh"
+	emu shell "sh $MD/post-fs-data.sh"
 fi
 say "emulator: service.sh (in the background)"
 emu shell "setsid sh $MD/service.sh </dev/null >/dev/null 2>&1 &"

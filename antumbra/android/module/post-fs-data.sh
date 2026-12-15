@@ -36,6 +36,10 @@ MODDIR=${0%/*}
 
 # 1. Arm, before anything else. The firewall's lock goes in /dev (RAM);
 # the runtime tmpfs does not exist yet.
+# ARM_START: the device's clock just before arming, logged below; the CI's
+# leak analyser takes it as the arm cutoff for the capture that runs on this
+# clock (ci/README.md, "The clock and the arm cutoff").
+ARM_START=$(date +%s.%N 2>/dev/null)
 mkdir -p /dev/antumbra-fw
 ANTUMBRA_DIR=/dev/antumbra-fw "$MODDIR/bin/antumbra-fw" arm >/dev/null 2>/dev/antumbra-fw/arm.log
 ARM_RC=$?
@@ -57,7 +61,7 @@ else
 	echo "antumbra: cannot set up $ANTUMBRA_DIR" >&2
 fi
 if [ "$ARM_RC" -eq 0 ]; then
-	log "firewall armed: only loopback until the full rule set is loaded"
+	log "firewall armed: only loopback until the full rule set is loaded (arming began at $ARM_START)"
 else
 	problem "the firewall could not be armed (exit $ARM_RC)"
 fi

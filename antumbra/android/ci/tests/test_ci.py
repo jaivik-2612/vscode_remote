@@ -1005,6 +1005,39 @@ class GuestCaptureTest(TempDir):
         self.assertEqual(a["verdict"], "pass", a["verdict_reasons"])
         self.assertTrue(any("before install_start" in n for n in a["notes"]))
 
+    def test_arm_start_moves_the_guest_cutoff(self):
+        # Run 84: mDNS on dummy0 between the host's stamp and the arm. The
+        # module's stamp just before arming, by the device's clock (the guest
+        # capture's own), is that capture's cutoff; from it on, all counts.
+        line = ("1970-01-01T00:17:02Z post-fs-data: firewall armed: only loopback until the full rule set "
+                "is loaded (arming began at 1020.000000000)\n")
+        log = self.write("module.log", line)
+        self.assertEqual(la.load_arm_start(log), 1020.0)
+
+        def mdns(ts):
+            return (ts, sll2(16, ipv6("fe80::1", "ff02::fb", 17, udp(5353, 5353, b"mdns")), WLAN_MAC, proto=0x86DD))
+
+        _, a = self.run_guest(guest_frames() + [mdns(1019.5)], extra=["--module-log", log])
+        self.assertEqual(a["verdict"], "pass", a["verdict_reasons"])
+        g = a["captures"][1]
+        self.assertAlmostEqual(g["cutoff"], 1020.0)
+        self.assertEqual(g["arm_start"], 1020.0)
+        self.assertAlmostEqual(a["captures"][0]["cutoff"], 1020.0)  # the emulator's: unchanged
+        _, a = self.run_guest(guest_frames() + [mdns(1019.5), mdns(1020.5)], extra=["--module-log", log])
+        self.assertEqual(a["verdict"], "fail")
+        self.assertEqual([f["kind"] for f in a["leaks"]], ["ipv6"])
+        # No stamp (an older module): the host's stamp and margin, and the
+        # same packet is a leak.
+        old = self.write("old.log", line.replace(" (arming began at 1020.000000000)", ""))
+        self.assertIsNone(la.load_arm_start(old))
+        _, a = self.run_guest(guest_frames() + [mdns(1019.5)], extra=["--module-log", old])
+        self.assertEqual(a["verdict"], "fail")
+        self.assertAlmostEqual(a["captures"][1]["cutoff"], 1018.31)
+        # A stamp long after the arm event is not taken.
+        late = self.write("late.log", line.replace("1020.000000000", "1060.000000000"))
+        _, a = self.run_guest(guest_frames(), extra=["--module-log", late])
+        self.assertNotIn("arm_start", a["captures"][1])
+
     def test_links(self):
         links = la.load_links(self.write("links.txt", LINKS))
         self.assertEqual(links["index"], {1: "lo", 15: "eth0", 16: "wlan0"})
