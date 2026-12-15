@@ -491,6 +491,23 @@ class AnalyserTest(TempDir):
         self.assertEqual([f["kind"] for f in a["leaks"]], ["ipv6"])
         self.assertEqual(a["leaks"][0]["phases"], {"pre-arm": 1, "post-arm": 1})
 
+    def test_arm_marker_over_ipv6(self):
+        # Run 83: with the network off before the arm, only a link-local
+        # IPv6 echo request to ff02::1 leaves an interface (dummy0 in run 80).
+        mdns = (1021.5, eth(GUEST_MAC, "33:33:00:00:00:fb", 0x86DD,
+                            ipv6("fe80::1", "ff02::fb", 17, udp(5353, 5353, b"mdns"))))
+        echo6 = struct.pack(">BBHHH", 128, 0, 0, 1, 1) + arm_marker(ARM_NONCE)[8:]
+        mark = (1022.0, eth(GUEST_MAC, "33:33:00:00:00:01", 0x86DD, ipv6("fe80::1", "ff02::1", 58, echo6)))
+        events = [("arm_marker", 1020.5, ARM_NONCE)]
+        _, a = self.analyse(base_frames() + [mdns, mark], events=events)
+        self.assertEqual(a["verdict"], "pass", a["verdict_reasons"])
+        self.assertAlmostEqual(a["captures"][0]["cutoff"], 1022.0, places=3)
+        self.assertEqual(a["captures"][0]["arm_marker"], 1)
+        # The same packet after the cutoff is not a marker: IPv6 is a leak.
+        late = (1030.0, mark[1])
+        _, a = self.analyse(base_frames() + [late], events=[("arm_marker", 1020.5, "feedface")])
+        self.assertEqual(a["verdict"], "fail")
+
     def test_arm_marker_ignored_when_unknown_or_late(self):
         # Another nonce, or a marker long after the arm event: the host's
         # stamp stays the cutoff.

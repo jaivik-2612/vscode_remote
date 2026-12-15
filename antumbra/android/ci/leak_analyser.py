@@ -861,6 +861,14 @@ def marker_nonce(p, brackets):
     return None
 
 
+def is_arm_marker_shape(p):
+    """An echo request to 10.0.2.2 or ff02::1 that holds ARM_MARKER."""
+    if ARM_MARKER not in (p.payload or b""):
+        return False
+    return ((p.proto == "icmp" and p.icmp_type == 8 and p.dst == "10.0.2.2")
+            or (p.proto == "icmpv6" and p.icmp_type == 128 and p.dst == "ff02::1"))
+
+
 def arm_marker_nonces(events):
     """The nonces of the arm markers (events arm_marker, first word)."""
     return {d.split()[0] for n, _, d in events if n == "arm_marker" and d.split()}
@@ -868,8 +876,11 @@ def arm_marker_nonces(events):
 
 def is_arm_marker(p, nonces):
     """Whether p is an arm marker the phone sent: an ICMP echo request to
-    10.0.2.2 whose data holds "ANTUMARM" and one of the nonces' bytes."""
-    if not nonces or p.proto != "icmp" or p.icmp_type != 8 or p.dst != "10.0.2.2" or ARM_MARKER not in p.payload:
+    10.0.2.2, or an ICMPv6 one to the link's all-nodes group ff02::1, whose
+    data holds "ANTUMARM" and one of the nonces' bytes. The IPv6 one needs
+    no route: before the arm the CI keeps the network off, and run 83's
+    pings to 10.0.2.2 had nowhere to go."""
+    if not nonces or not is_arm_marker_shape(p):
         return False
     for nonce in nonces:
         try:
@@ -954,7 +965,7 @@ def classify(p, tordir, brackets, phase):
         return ("link-arp", None, "ARP: link-level, never routed", "who-has " + (p.dst or "?"))
     if phase != "post-arm" and marker_nonce(p, brackets):
         return ("ci-marker", None, "the CI's clock marker, sent before the module was installed", None)
-    if phase != "post-arm" and p.proto == "icmp" and ARM_MARKER in p.payload and p.dst == "10.0.2.2":
+    if phase != "post-arm" and is_arm_marker_shape(p):
         return ("ci-marker", None, "the CI's arm marker, sent just before the firewall was armed", None)
     hit = tordir.lookup(p.dst, p.dport) if p.proto == "tcp" else None
     if p.l3 == "ipv6":
