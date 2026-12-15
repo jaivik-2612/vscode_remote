@@ -161,6 +161,18 @@
             android:grantUriPermissions="false"
             tools:ignore="ExportedContentProvider" />
 
+        <!-- Antumbra's first home screen for Lawnchair (UI4): one fixed XML
+             file, read once by the launcher when Settings.Secure
+             launcher3.layout.provider names this authority. Exported with no
+             permission because the launcher is another app; read-only, and
+             it holds nothing about the phone or its owner. -->
+        <provider
+            android:name=".LayoutProvider"
+            android:authorities="org.antumbra.welcome.launcher"
+            android:exported="true"
+            android:grantUriPermissions="false"
+            tools:ignore="ExportedContentProvider" />
+
         <service
             android:name=".SessionService"
             android:directBootAware="true"

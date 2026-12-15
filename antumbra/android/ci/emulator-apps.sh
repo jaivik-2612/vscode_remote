@@ -367,10 +367,17 @@ downloads() {
 # drawer follows in home_and_drawer). Pictures and a warning only: nothing
 # here is judged as a pass or a failure of the lab.
 LAUNCHER_LIST=${ANTUMBRA_LAUNCHER_LIST:-$CI_DIR/../ui/launcher.txt}
+LAUNCHER_LAYOUT=org.antumbra.welcome.launcher
 launcher_try() {
-	local pkg ver url sha signer apk got cert n=0 why=
+	local pkg ver url sha signer apk got cert n=0 why='' layout_why=''
 	[ -f "$LAUNCHER_LIST" ] || { check launcher warn "no $LAUNCHER_LIST"; return 0; }
 	mkdir -p "$DL/launcher"
+	# Antumbra's first home screen (Welcome's LayoutProvider, without
+	# Lawnchair's Google folder): named before Lawnchair first starts, since
+	# it reads the layout only once, when it makes its home screen.
+	ash "settings put secure launcher3.layout.provider $LAUNCHER_LAYOUT" >/dev/null 2>&1
+	ash "content read --uri content://$LAUNCHER_LAYOUT/launcher_layout" >"$LOGS/$SCEN-launcher-layout.xml" 2>&1
+	grep -q '<workspace>' "$LOGS/$SCEN-launcher-layout.xml" || layout_why=" Antumbra's layout was not readable (see launcher-layout.xml), so Lawnchair used its own;"
 	while IFS=$'\t' read -r pkg ver url sha signer <&3; do
 		case $pkg in '' | '#'*) continue ;; esac
 		apk=$DL/launcher/$pkg.apk
@@ -404,7 +411,7 @@ launcher_try() {
 	# A first-start screen, if any, stays as it is: nothing is pressed.
 	screenshot launcher-home
 	if grep -q 'app.lawnchair' "$LOGS/$SCEN-launcher-role.txt"; then
-		check launcher ok "$n APK(s) verified and installed; Lawnchair is the home app${why:+;$why}"
+		check launcher ok "$n APK(s) verified and installed; Lawnchair is the home app${layout_why:+;$layout_why}${why:+;$why}"
 	else
 		check launcher warn "Lawnchair installed, but the HOME role did not take it (see launcher-role.txt)${why:+;$why}"
 	fi

@@ -544,6 +544,23 @@ Welcome refuse more). Kept in memory (`LiveList`), never logged, written
 or handed out; Welcome holds none at its start, and the module tells a new
 Welcome process the list again when it is not empty.
 
+## The launcher layout (UI4)
+
+`content://org.antumbra.welcome.launcher/launcher_layout` serves one fixed
+file, `res/raw/launcher_layout.xml`: Antumbra's first home screen for
+Lawnchair. Lawnchair (like the Launcher3 it comes from) reads it once, when
+it first makes its home screen, if `Settings.Secure`
+`launcher3.layout.provider` is `org.antumbra.welcome.launcher`. The app lab
+sets that key before it installs Lawnchair; the module will set it when it
+preinstalls Lawnchair.
+
+The layout is the dock only (the phone's own phone, messages, contacts,
+browser and camera apps) and leaves out Lawnchair's own Google folder
+(Search, Gmail, Maps, YouTube and others), at the owner's word on
+15 Dec 2026. The provider is exported with no permission because the
+launcher is another app; it is read-only and holds nothing about the phone
+or its owner.
+
 ## What Welcome reads from the status page
 
 `GET http://127.0.0.1:5380/status` (the DNS filter;
