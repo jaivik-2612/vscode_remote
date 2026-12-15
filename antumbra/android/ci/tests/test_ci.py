@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True
 CI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -2309,7 +2310,7 @@ class LawnchairPrefsTest(unittest.TestCase):
         env = dict(os.environ, ANTUMBRA_APP_DATA=root)
         return subprocess.run(["sh", self.SCRIPT, pkg], env=env, capture_output=True, text=True)
 
-    def test_writes_the_three_settings_once(self):
+    def test_writes_both_files_once(self):
         with tempfile.TemporaryDirectory() as root:
             os.mkdir(os.path.join(root, "p"))
             r = self._run(root)
@@ -2323,14 +2324,26 @@ class LawnchairPrefsTest(unittest.TestCase):
                 e = dict(self._fields(entry))
                 prefs[e[1].decode()] = dict(self._fields(e[2]))
             self.assertEqual(prefs, {"hotseat_mode": {5: b"disabled"},
-                                     "enable_smartspace": {1: 0}, "enable_feed": {1: 0}})
+                                     "enable_smartspace": {1: 0}, "enable_feed": {1: 0},
+                                     "drawer_columns": {3: 5}})
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            xmlf = os.path.join(root, "p", "shared_prefs", "com.android.launcher3.prefs.xml")
+            m = ET.parse(xmlf).getroot()
+            got = {e.get("name"): (e.tag, e.get("value", e.text)) for e in m}
+            self.assertEqual(got, {
+                "pref_workspaceColumns": ("int", "5"), "pref_hotseatColumns": ("int", "5"),
+                "themed_icons": ("boolean", "true"), "drawer_themed_icons": ("boolean", "true"),
+                "pref_themedIconPackPackage": ("string", "app.lawnchair.lawnicons")})
+            self.assertEqual(os.stat(xmlf).st_mode & 0o777, 0o660)
+            for d in ("files", "shared_prefs"):
+                self.assertEqual(os.stat(os.path.join(root, "p", d)).st_mode & 0o777, 0o771)
+            self.assertEqual(os.listdir(os.path.dirname(xmlf)), ["com.android.launcher3.prefs.xml"])
             # Lawnchair's own file is never overwritten.
             with open(path, "wb") as f:
                 f.write(b"owner")
             r = self._run(root)
             self.assertEqual(r.returncode, 0)
-            self.assertIn("left as it is", r.stdout)
+            self.assertEqual(r.stdout.count("left as it is"), 2, r.stdout)
             with open(path, "rb") as f:
                 self.assertEqual(f.read(), b"owner")
 
