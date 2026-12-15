@@ -2277,5 +2277,69 @@ class Mod10EmulatorTest(unittest.TestCase):
             self.assertEqual(self.level(self.clean(text)), "warn an IPv6 address", text)
 
 
+class LawnchairPrefsTest(unittest.TestCase):
+    """ui/lawnchair-prefs.sh: Lawnchair's first Preferences DataStore file."""
+
+    SCRIPT = os.path.join(os.path.dirname(CI), "ui", "lawnchair-prefs.sh")
+
+    @staticmethod
+    def _fields(b):
+        out, i = [], 0
+        while i < len(b):
+            def varint():
+                nonlocal i
+                v = s = 0
+                while True:
+                    x = b[i]
+                    i += 1
+                    v |= (x & 0x7F) << s
+                    s += 7
+                    if x < 0x80:
+                        return v
+            tag = varint()
+            if tag & 7 == 0:
+                out.append((tag >> 3, varint()))
+            else:
+                n = varint()
+                out.append((tag >> 3, b[i:i + n]))
+                i += n
+        return out
+
+    def _run(self, root, pkg="p"):
+        env = dict(os.environ, ANTUMBRA_APP_DATA=root)
+        return subprocess.run(["sh", self.SCRIPT, pkg], env=env, capture_output=True, text=True)
+
+    def test_writes_the_three_settings_once(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.mkdir(os.path.join(root, "p"))
+            r = self._run(root)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            path = os.path.join(root, "p", "files", "datastore", "preferences.preferences_pb")
+            with open(path, "rb") as f:
+                data = f.read()
+            prefs = {}
+            for field, entry in self._fields(data):
+                self.assertEqual(field, 1)
+                e = dict(self._fields(entry))
+                prefs[e[1].decode()] = dict(self._fields(e[2]))
+            self.assertEqual(prefs, {"hotseat_mode": {5: b"disabled"},
+                                     "enable_smartspace": {1: 0}, "enable_feed": {1: 0}})
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            # Lawnchair's own file is never overwritten.
+            with open(path, "wb") as f:
+                f.write(b"owner")
+            r = self._run(root)
+            self.assertEqual(r.returncode, 0)
+            self.assertIn("left as it is", r.stdout)
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), b"owner")
+
+    def test_not_installed(self):
+        with tempfile.TemporaryDirectory() as root:
+            r = self._run(root, "absent")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("not installed", r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

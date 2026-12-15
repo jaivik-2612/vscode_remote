@@ -414,8 +414,9 @@ launcher_try() {
 		check launcher warn "Lawnchair not installed:${why:- nothing listed}"
 		return 0
 	fi
-	# Antumbra's first Lawnchair settings (the dock's search bar off: in
-	# run 83 it showed YouTube's logo), written before Lawnchair first starts.
+	# Antumbra's first Lawnchair settings (ui/lawnchair-prefs.sh: no dock
+	# search bar, At a Glance or feed page), written before Lawnchair first
+	# starts.
 	local prefs=/data/local/tmp/antumbra-lawnchair-prefs.sh prefs_said
 	if timeout 30 adb -s "$ANTUMBRA_SERIAL" push "$LAUNCHER_PREFS" "$prefs" >/dev/null 2>&1; then
 		prefs_said=$(ash "sh $prefs app.lawnchair")
