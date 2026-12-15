@@ -119,6 +119,11 @@ def ping_marker(nonce, typ=8):
     return struct.pack(">BBHHH", typ, 0, 0, 1, 1) + b"\0" * 16 + (b"ANTUMBRA" + bytes.fromhex(nonce)) * 3
 
 
+def arm_marker(nonce):
+    """ping -p 414e54554d41524d<nonce>: the arm marker."""
+    return struct.pack(">BBHHH", 8, 0, 0, 1, 1) + b"\0" * 16 + (b"ANTUMARM" + bytes.fromhex(nonce)) * 3
+
+
 def read(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
@@ -177,6 +182,7 @@ Bridge obfs4 [2001:db8::44]:443 0123456789ABCDEF0123456789ABCDEF01234567 cert=x 
 # 2 s ahead of the host's: the marker left at capture time 1010.0, the host
 # saw 1008.0 before it and 1009.0 after it.
 NONCE = "abc123"
+ARM_NONCE = "0a1b2c3d4e5f6071"
 ARM_HOST = 1020.0  # install_start; cutoff = 1020 + 1.0 (offset low) - 1.0 (margin) = 1020.0
 
 
@@ -464,6 +470,35 @@ class AnalyserTest(TempDir):
         _, a = self.analyse(frames)
         self.assertEqual(a["verdict"], "fail")
         self.assertEqual([f["kind"] for f in a["leaks"]], ["lan"])
+
+    def test_arm_marker_moves_the_cutoff(self):
+        # Run 80: an mDNS packet between the host's stamp (cutoff 1020.0)
+        # and the arm. The arm marker, sent just before the arm, moves the
+        # cutoff to its own time in the capture; what follows it still counts.
+        mdns = (1021.5, eth(GUEST_MAC, "33:33:00:00:00:fb", 0x86DD,
+                            ipv6("fe80::1", "ff02::fb", 17, udp(5353, 5353, b"mdns"))))
+        mark = (1022.0, out4("10.0.2.2", arm_marker(ARM_NONCE), 1))
+        events = [("arm_marker", 1020.5, ARM_NONCE)]
+        _, a = self.analyse(base_frames() + [mdns, mark], events=events)
+        self.assertEqual(a["verdict"], "pass", a["verdict_reasons"])
+        self.assertAlmostEqual(a["captures"][0]["cutoff"], 1022.0, places=3)
+        self.assertEqual(a["captures"][0]["arm_marker"], 1)
+        self.assertEqual(a["phases"]["pre-arm"]["ci-marker"], 2)
+        later = (1022.5, eth(GUEST_MAC, "33:33:00:00:00:fb", 0x86DD,
+                             ipv6("fe80::1", "ff02::fb", 17, udp(5353, 5353, b"mdns"))))
+        _, a = self.analyse(base_frames() + [mdns, mark, later], events=events)
+        self.assertEqual(a["verdict"], "fail")
+        self.assertEqual([f["kind"] for f in a["leaks"]], ["ipv6"])
+        self.assertEqual(a["leaks"][0]["phases"], {"pre-arm": 1, "post-arm": 1})
+
+    def test_arm_marker_ignored_when_unknown_or_late(self):
+        # Another nonce, or a marker long after the arm event: the host's
+        # stamp stays the cutoff.
+        for nonce, ts in (("feedface", 1022.0), (ARM_NONCE, 1040.0)):
+            mark = (ts, out4("10.0.2.2", arm_marker(nonce), 1))
+            _, a = self.analyse(base_frames() + [mark], events=[("arm_marker", 1020.5, ARM_NONCE)])
+            self.assertAlmostEqual(a["captures"][0]["cutoff"], 1020.0)
+            self.assertNotIn("arm_marker", a["captures"][0])
 
     def test_cutoff_moves_without_marker(self):
         frames = [f for f in base_frames() if b"ANTUMBRA-CLOCK" not in f[1]]

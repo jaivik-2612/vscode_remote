@@ -568,6 +568,17 @@ before the module's files were pushed: an IPv6 router solicitation sent
 on `dummy0` half a second after it, while the files were still being
 pushed, was judged after arm. Every packet
 from the cutoff on counts. The cutoff can only be early, never late.
+Run 80 (Android 17) still judged one mDNS packet on `dummy0` sent in the
+second and a half between `post_fs_data_start` and the arm (adb's own
+latency). So `build-module.sh` now also sends an arm marker (event
+`arm_marker`, with a nonce): in the same adb shell that runs
+`post-fs-data.sh`, an ICMP echo request to 10.0.2.2 from each interface
+with an IPv4 address, data `ANTUMARM` and the nonce, waited for before the
+script arms. A capture records a frame only after it has passed netfilter,
+and the armed firewall would drop the marker, so every marker a capture
+holds was sent before the arm: in a capture that holds one (within 15 s
+of the host-time cutoff), the cutoff is the last one's own time, in that
+capture's clock, with no margin. It is still never late.
 `--judge-from-start` judges every packet instead (a capture on the phone,
 which has neither marker nor arm event).
 

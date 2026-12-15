@@ -27,7 +27,8 @@ flows, and classifies each flow as one of:
                  outside the firewall; it carries no data (run 6 saw one
                  on wlan0 while the firewall was armed)
   ci-marker      the clock marker this CI sends before the module is
-                 installed (see "Clocks" below); never after arm
+                 installed, and the arm marker sent just before the arm
+                 (see "Clocks" below); never after arm
   LEAK           anything else, with a kind: dns, tcp, udp, lan, icmp,
                  ipv6, multicast, dhcp, dhcp-lease, dhcp-hostname, armed,
                  fragment, unattributed, undecoded, other
@@ -88,7 +89,15 @@ make the capture blind). The arm cutoff is the host time of the arm event
 (taken just before the module's installation starts, so before
 'antumbra-fw arm' ran) moved into each capture's clock with the lower
 bound of its offset, minus a margin. Every packet at or after the cutoff
-counts. The cutoff can only be early, never late. The capture inside the
+counts. The cutoff can only be early, never late. When events.tsv names an
+arm marker (event arm_marker: an ICMP echo request to 10.0.2.2 whose data
+holds "ANTUMARM" and the nonce, sent from each interface by the shell that
+runs post-fs-data.sh, which waits for it and then arms), a capture that
+holds one takes the last one's own time instead: a frame is recorded only
+after it has passed netfilter, and the armed firewall drops it, so it was
+sent before the arm, and the cutoff stays never late without the seconds
+of adb latency in the host's stamp (run 80 judged an mDNS packet sent in
+them). The capture inside the
 guest must hold a marker (which also shows it ran before the module was
 installed), and the device's clock, read between two host time stamps
 again later (device_clock events), must not have moved from it by more
@@ -191,6 +200,13 @@ SLIRP_NETS = [ipaddress.ip_network("10.0.2.0/24"), ipaddress.ip_network("fec0::/
 MARKER = b"ANTUMBRA-CLOCK "
 # The ICMP marker's data (ping -p): "ANTUMBRA" and the nonce's bytes.
 ICMP_MARKER = b"ANTUMBRA"
+# The arm marker's data (ping -p): "ANTUMARM" and the nonce's bytes. The
+# shell that runs post-fs-data.sh sends it from each interface just before
+# the script arms the firewall (module/build-module.sh, event arm_marker).
+ARM_MARKER = b"ANTUMARM"
+# An arm marker more than this many seconds after the host-time cutoff is
+# not used: the arm follows the arm event within seconds.
+ARM_MARKER_WINDOW = 15.0
 # How far the device's clock may move from the host's after the marker
 # before the capture inside the guest, which runs on it, is not trusted
 # (the arm cutoff's margin is 1 s, the armed window's 0.5 s).
@@ -845,6 +861,26 @@ def marker_nonce(p, brackets):
     return None
 
 
+def arm_marker_nonces(events):
+    """The nonces of the arm markers (events arm_marker, first word)."""
+    return {d.split()[0] for n, _, d in events if n == "arm_marker" and d.split()}
+
+
+def is_arm_marker(p, nonces):
+    """Whether p is an arm marker the phone sent: an ICMP echo request to
+    10.0.2.2 whose data holds "ANTUMARM" and one of the nonces' bytes."""
+    if not nonces or p.proto != "icmp" or p.icmp_type != 8 or p.dst != "10.0.2.2" or ARM_MARKER not in p.payload:
+        return False
+    for nonce in nonces:
+        try:
+            pattern = ARM_MARKER + bytes.fromhex(nonce)
+        except ValueError:
+            continue
+        if pattern in p.payload:
+            return True
+    return False
+
+
 def find_clock(packets, brackets):
     """Offset (capture time minus host time) from the clock markers in one
     capture: each was sent between its two host time stamps, so the offset
@@ -918,6 +954,8 @@ def classify(p, tordir, brackets, phase):
         return ("link-arp", None, "ARP: link-level, never routed", "who-has " + (p.dst or "?"))
     if phase != "post-arm" and marker_nonce(p, brackets):
         return ("ci-marker", None, "the CI's clock marker, sent before the module was installed", None)
+    if phase != "post-arm" and p.proto == "icmp" and ARM_MARKER in p.payload and p.dst == "10.0.2.2":
+        return ("ci-marker", None, "the CI's arm marker, sent just before the firewall was armed", None)
     hit = tordir.lookup(p.dst, p.dport) if p.proto == "tcp" else None
     if p.l3 == "ipv6":
         why = "IPv6 must not leave the phone at all (it is switched off on every interface)"
@@ -1235,12 +1273,25 @@ def analyse(args):
                          "cutoff": c0, "cutoff_utc": iso(c0), "cutoff_t": 0.0}
     elif args.arm_event:
         arm_host = event_time(events, args.arm_event)
+        arm_nonces = arm_marker_nonces(events)
         if arm_host is not None and caps:
-            for ci, (d, _) in enumerate(caps):
+            for ci, (d, pk) in enumerate(caps):
                 c = d["clock"]
                 margin = args.arm_margin if args.arm_margin is not None else (
                     1.0 if c["source"] == "marker" else 3.0)
                 cutoffs[ci] = arm_host + c["offset_low"] - margin
+                # The arm marker, when this capture holds one: the phone sent
+                # it from the shell that runs post-fs-data.sh, which waits for
+                # it before arming, and a capture records a frame only after
+                # it has passed netfilter (the armed firewall drops it), so
+                # the last one seen is before the arm, in this capture's own
+                # clock: a cutoff that is still never late, without the
+                # host's stamp's seconds of adb latency.
+                marks = [p.ts for p in pk if is_arm_marker(p, arm_nonces)]
+                if marks and cutoffs[ci] < max(marks) <= cutoffs[ci] + margin + ARM_MARKER_WINDOW:
+                    cutoffs[ci] = max(marks) + 1e-6
+                    margin = 0.0
+                    d["arm_marker"] = len(marks)
                 d.update({"cutoff": cutoffs[ci], "margin": margin,
                           "cutoff_t": t_of(cutoffs[ci] - c["offset"])})
             earliest = min(cutoffs[ci] - caps[ci][0]["clock"]["offset"] for ci in cutoffs)
@@ -1791,7 +1842,8 @@ def scenario_md(s):
         else:
             extra.append("Clock: no marker")
         if c.get("cutoff_t") is not None:
-            extra.append("arm cutoff at t+%.1f s (margin %.1f s)" % (c["cutoff_t"], c.get("margin", 0)))
+            extra.append("arm cutoff at t+%.1f s (%s)" % (
+                c["cutoff_t"], "the arm marker" if c.get("arm_marker") else "margin %.1f s" % c.get("margin", 0)))
         if (c.get("totals") or {}).get("loopback"):
             extra.append("%d loopback frame(s) left out" % c["totals"]["loopback"])
         if c.get("tcpdump"):
@@ -1831,8 +1883,8 @@ def scenario_md(s):
     arm = s.get("arm")
     if arm:
         lines.append("- Arm cutoff: t+%.1f s (%s, host time; event `%s` minus each capture's margin and clock "
-                     "uncertainty). Every packet from there on counts." % (
-                         arm.get("cutoff_t") or 0, arm.get("cutoff_utc"), arm.get("event")))
+                     "uncertainty, or the arm marker in captures that hold one). Every packet from there on "
+                     "counts." % (arm.get("cutoff_t") or 0, arm.get("cutoff_utc"), arm.get("event")))
     ma = s.get("module_arm")
     if ma:
         if ma.get("t") is not None:
