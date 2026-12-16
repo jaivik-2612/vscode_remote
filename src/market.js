@@ -392,6 +392,44 @@ function normaliseDate(raw, dayFirst = false) {
  *   adjusted: boolean, splits: Array, symbol: string|null,
  *   currency: string|null}|null} null when nothing usable was found.
  */
+/**
+ * Alpha Vantage TIME_SERIES_DAILY. The payload is an object keyed by date
+ * string, newest first, each value holding numbered OHLCV fields. Alpha
+ * Vantage is the only provider here that a browser can call directly: it is
+ * the one that sends `access-control-allow-origin: *`.
+ */
+function isAlphaVantageDaily(json) {
+  return json !== null && typeof json === 'object' &&
+    Object.keys(json).some((k) => /^Time Series \(Daily\)$/i.test(k));
+}
+
+function fromAlphaVantageDaily(json) {
+  const seriesKey = Object.keys(json).find((k) => /^Time Series \(Daily\)$/i.test(k));
+  const series = json[seriesKey];
+  // Keys are ISO dates, so a lexical sort is a chronological one; the API
+  // hands them back newest first and every downstream consumer wants oldest.
+  const dates = Object.keys(series).sort();
+  const prices = [];
+  for (const date of dates) {
+    const row = series[date];
+    // "4. close" is the raw close. TIME_SERIES_DAILY is unadjusted, so leave
+    // `adjusted` false and let repairSplits() find the cliffs.
+    const close = Number(row?.['4. close'] ?? row?.['4. Close']);
+    if (!Number.isFinite(close) || close <= 0) throw new Error('bad close');
+    prices.push(close);
+  }
+  if (prices.length === 0) throw new Error('no rows');
+  const meta = json['Meta Data'] ?? {};
+  return {
+    prices,
+    dates,
+    source: 'Alpha Vantage',
+    adjusted: false,
+    symbol: meta['2. Symbol'] ?? null,
+    currency: null,
+  };
+}
+
 export function parseMarketData(text) {
   if (typeof text !== 'string' || text.trim() === '') return null;
   const trimmed = text.trim();
@@ -408,6 +446,7 @@ export function parseMarketData(text) {
       if (isYahooChart(json)) base = fromYahooChart(json);
       else if (isNasdaqHistory(json)) base = fromNasdaqHistory(json);
       else if (isTmxSeries(json)) base = fromTmxSeries(json);
+      else if (isAlphaVantageDaily(json)) base = fromAlphaVantageDaily(json);
       else return null; // JSON, but not a shape we know — say so, don't guess
     } catch { return null; } // a known shape with mangled innards
   } else if (/^[^\n]*\b(date|data)\b/i.test(trimmed.split(/\r?\n/)[0] ?? '') &&

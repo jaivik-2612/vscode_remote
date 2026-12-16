@@ -35,19 +35,46 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+/** Fetch and, if it is one of ours and it worked, keep a copy. */
+function fetchAndCache(request) {
+  return fetch(request).then((response) => {
+    if (response.ok) {
+      const copy = response.clone();
+      caches.open(CACHE).then((cache) => cache.put(request, copy));
+    }
+    return response;
+  });
+}
+
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  // Anything that is not ours goes to the network untouched. The app fetches
+  // price history from TMX and Alpha Vantage, and putting a third party's API
+  // behind an asset cache would serve yesterday's prices as today's and
+  // swallow the errors that say so. Leaving the request alone also keeps it
+  // visible to the page, rather than reissued from this worker's context.
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return; // not a URL this worker can reason about; let the browser have it
+  }
+  if (url.origin !== location.origin) return;
+
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then((hit) =>
-      hit ?? fetch(event.request).then((response) => {
-        // Cache same-origin responses opportunistically so a renamed asset
-        // still works offline after it has been seen once.
-        if (response.ok && new URL(event.request.url).origin === location.origin) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      }),
-    ),
+    caches.match(request).then((hit) => {
+      if (hit) return hit;
+      // A launch from the installed icon can carry query parameters that no
+      // precached entry matches exactly; it still wants the one document this
+      // app is made of. Matching on the document rather than ignoring every
+      // query string keeps that narrow, so a same-origin data URL with a
+      // query is not quietly answered with the page.
+      if (request.mode === 'navigate') {
+        return caches.match('./index.html').then((doc) => doc ?? fetchAndCache(request));
+      }
+      return fetchAndCache(request);
+    }),
   );
 });
