@@ -456,14 +456,27 @@ jobs:
           chmod +x "$RUNNER_TEMP"/tor/*/tor "$RUNNER_TEMP"/dns/dnsfilter/*/antumbra-dnsfilter
           mkdir -p "$RUNNER_TEMP/module"
           version=$(sed -n 's/^version=//p' antumbra/android/module/module.prop)
+          # The launcher (UI4) as system apps: the APKs pinned in
+          # ui/launcher.txt, kept only with the pinned SHA-256 and signer. A
+          # download that fails leaves them out of this build (said in the
+          # report) rather than failing it.
+          launcher=()
+          launcher_said='left out: the download or a check failed (see the log)'
+          if sh antumbra/android/ui/fetch-launcher.sh --out "$RUNNER_TEMP/launcher" \
+              --apksigner "$ANDROID_HOME/build-tools/36.0.0/apksigner"; then
+            launcher=(--launcher "$RUNNER_TEMP/launcher")
+            launcher_said='Lawnchair and Lawnicons in system/product/app (SHA-256 and signer verified)'
+          fi
           sh antumbra/android/module/build-module.sh \
             --tor "$RUNNER_TEMP/tor" --dnsfilter "$RUNNER_TEMP/dns/dnsfilter" \
-            --blocklist "$RUNNER_TEMP/dns/lists/dnsfilter.list" \
+            --blocklist "$RUNNER_TEMP/dns/lists/dnsfilter.list" "${launcher[@]}" \
             --out "$RUNNER_TEMP/module/antumbra-module-$version.zip"
           zip="$RUNNER_TEMP/module/antumbra-module-$version.zip"
           mkdir -p "$RUNNER_TEMP/build-report"
           {
             echo "### module"
+            echo
+            echo "- The launcher: $launcher_said."
             echo
             echo "- antumbra-module-$version.zip: $(stat -c %s "$zip") bytes, sha256 \`$(sha256sum "$zip" | cut -d ' ' -f 1)\`."
             echo

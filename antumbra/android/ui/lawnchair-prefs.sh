@@ -28,18 +28,29 @@
 # Only a first start is changed: a file that exists is Lawnchair's, and
 # the owner's own choices in it are never overwritten.
 #
-# Usage: lawnchair-prefs.sh [PACKAGE]   (default app.lawnchair)
+# Usage: lawnchair-prefs.sh [PACKAGE [USER]]
+#   PACKAGE default app.lawnchair; USER the Android user number, default 0
+#   (each session's throwaway user has its own copy of the app's data).
 # Prints one line saying what it did; exits 0 when both files are in place.
+# The line has " wrote " in it only when a file was written, that is, when
+# Lawnchair has not yet started for that user (the module then makes it
+# that user's home app; lib/antumbra.sh, "The launcher").
 set -u
 PKG=${1:-app.lawnchair}
+U=${2:-0}
+case $U in '' | *[!0-9]*)
+	echo "lawnchair-prefs: bad user '$U'"
+	exit 2
+	;;
+esac
 ICONS=app.lawnchair.lawnicons
 # ANTUMBRA_APP_DATA is for the tests only.
-DATA=${ANTUMBRA_APP_DATA:-/data/data}/$PKG
+DATA=${ANTUMBRA_APP_DATA:-/data/user/$U}/$PKG
 STORE=$DATA/files/datastore/preferences.preferences_pb
 SHARED=$DATA/shared_prefs/com.android.launcher3.prefs.xml
 
 if [ ! -d "$DATA" ]; then
-	echo "lawnchair-prefs: $PKG is not installed"
+	echo "lawnchair-prefs: $PKG is not installed for user $U"
 	exit 1
 fi
 owner=$(stat -c %u "$DATA") || exit 1
@@ -91,7 +102,7 @@ place() {
 		said="$said ${1#"$DATA"/} already exists, left as it is;"
 		return 0
 	fi
-	[ -n "$stopped" ] || { am force-stop "$PKG" 2>/dev/null; stopped=1; }
+	[ -n "$stopped" ] || { am force-stop --user "$U" "$PKG" 2>/dev/null; stopped=1; }
 	dir=${1%/*}
 	rel=${dir#"$DATA"/}
 	top=$DATA/${rel%%/*}

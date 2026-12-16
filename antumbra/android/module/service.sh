@@ -42,7 +42,9 @@
 #      Welcome when they change (MOD10's live list, method module_carrier),
 #      which refuses those WEL9 may refuse; and the look (UI2): Antumbra's
 #      Material You palette for the user in the foreground, once per user
-#      (lib/antumbra.sh, "The look");
+#      (lib/antumbra.sh, "The look"); and the launcher (UI4): Lawnchair's
+#      first settings and the home app, once per user, before Lawnchair
+#      first starts for it (lib/antumbra.sh, "The launcher");
 #   7. wait for the Welcome screen's Start (started=1 in its provider, and
 #      Welcome the device owner): offline keeps tor's network off; direct
 #      and bridges set the bridges, if any, and DisableNetwork 0 over tor's
@@ -683,14 +685,19 @@ while :; do
 	# user in the foreground, and Antumbra's Material You palette written
 	# once for a user not yet handled; a turn that asked the settings
 	# provider for it checks the ports again too. It changes nothing but
-	# colours, and a failed write changes nothing at all.
+	# colours, and a failed write changes nothing at all. Then the launcher
+	# (UI4; lib/antumbra.sh, "The launcher"): once per user in the
+	# foreground, Lawnchair's first settings and the home app, only before
+	# Lawnchair first starts for that user; a turn that did so checks the
+	# ports again too.
 	if [ "$SETTINGS_DONE" = 1 ] && [ "$SHUTDOWN_DONE" = 0 ]; then
 		cell_step "$NOW"
 		cell_tell "$NOW"
 		cell_offer_tell "$NOW"
 		priv_step "$NOW"
 		look_step "$NOW"
-		{ [ "$CELL_LOOKED" = "$NOW" ] || [ "$CELL_OFFER_TOLD" = "$NOW" ] || [ "$PRIV_TURN" = "$NOW" ] || [ "$LOOK_TURN" = "$NOW" ]; } && ports_check
+		launcher_step "$NOW"
+		{ [ "$CELL_LOOKED" = "$NOW" ] || [ "$CELL_OFFER_TOLD" = "$NOW" ] || [ "$PRIV_TURN" = "$NOW" ] || [ "$LOOK_TURN" = "$NOW" ] || [ "$LAUNCH_TURN" = "$NOW" ]; } && ports_check
 	fi
 
 	# 8c. The DNS filter, restarted after a pause that doubles from 2 to 64

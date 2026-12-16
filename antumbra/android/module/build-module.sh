@@ -19,6 +19,10 @@
 #   --lyrebird DIR      optional: DIR/<abi>/lyrebird (pluggable transports)
 #   --helper DIR        prebuilt DIR/<abi>/antumbra-run; by default it is
 #                       built here from helper/antumbra-run.c with the NDK
+#   --launcher DIR      optional: ui/fetch-launcher.sh --out DIR, the
+#                       verified Lawnchair and Lawnicons APKs (UI4), put in
+#                       as system apps (system/product/app); left out with
+#                       --emulator, where nothing mounts system/
 #
 # Options:
 #   --abi ABI           arm64-v8a, x86_64 or all (default: all; with
@@ -71,7 +75,7 @@ die() {
 usage() { sed -n '3,/^set -eu/{/^set -eu/d;s/^# \{0,1\}//;p;}' "$0"; }
 
 TOR_DIR='' DNS_DIR='' BLOCKLIST='' DOH='' FIREWALL=$ANDROID_DIR/firewall/antumbra-fw
-LYRE_DIR='' HELPER_DIR='' ABI_ARG='' VERSION='' OUT='' STAGE_KEEP=''
+LYRE_DIR='' HELPER_DIR='' LAUNCHER_DIR='' ABI_ARG='' VERSION='' OUT='' STAGE_KEEP=''
 OVERLAY=1 KEYSTORE='' NDK=${ANDROID_NDK_ROOT:-/opt/android-sdk/ndk/28.2.13676358}
 SDK=${ANDROID_HOME:-/opt/android-sdk} EMULATOR=0 SERIAL='' RESTART=1 KEEP_WORK=0 FROM_ZIP=
 API=34
@@ -84,6 +88,7 @@ while [ $# -gt 0 ]; do
 	--firewall) FIREWALL=${2:?}; shift 2 ;;
 	--lyrebird) LYRE_DIR=${2:?}; shift 2 ;;
 	--helper) HELPER_DIR=${2:?}; shift 2 ;;
+	--launcher) LAUNCHER_DIR=${2:?}; shift 2 ;;
 	--abi) ABI_ARG=${2:?}; shift 2 ;;
 	--version) VERSION=${2:?}; shift 2 ;;
 	--out) OUT=${2:?}; shift 2 ;;
@@ -122,6 +127,14 @@ else
 	[ -z "$DOH" ] || [ -f "$DOH" ] || die "no DoH list at $DOH"
 fi
 [ -z "$STAGE_KEEP" ] || [ ! -e "$STAGE_KEEP" ] || die "--stage $STAGE_KEEP exists already"
+# The launcher's APKs, by the package names ui/launcher.txt pins (checked
+# there, by SHA-256 and signer, when they were fetched).
+LAUNCHER_APPS='app.lawnchair:Lawnchair app.lawnchair.lawnicons:Lawnicons'
+if [ -n "$LAUNCHER_DIR" ] && [ "$EMULATOR" = 0 ] && [ -z "$FROM_ZIP" ]; then
+	for _l in $LAUNCHER_APPS; do
+		[ -f "$LAUNCHER_DIR/${_l%%:*}.apk" ] || die "no $LAUNCHER_DIR/${_l%%:*}.apk (ui/fetch-launcher.sh --out $LAUNCHER_DIR)"
+	done
+fi
 
 ADB=adb
 if [ "$EMULATOR" = 1 ]; then
@@ -258,6 +271,7 @@ done
 for f in antumbra.sh torctl.sh settings.conf emu-install.sh; do
 	cp "$HERE/lib/$f" "$STAGE/lib/$f"
 done
+cp "$ANDROID_DIR/ui/lawnchair-prefs.sh" "$STAGE/lib/lawnchair-prefs.sh"
 cp "$HERE/META-INF/com/google/android/update-binary" "$HERE/META-INF/com/google/android/updater-script" \
 	"$STAGE/META-INF/com/google/android/"
 sed "s/^version=.*/version=$VERSION/" "$HERE/module.prop" >"$STAGE/module.prop"
@@ -297,6 +311,23 @@ elif [ "$EMULATOR" = 1 ]; then
 	say "overlay: left out on the emulator (nothing mounts system/ there)"
 fi
 
+LAUNCHER_NOTICE=''
+if [ -n "$LAUNCHER_DIR" ] && [ "$EMULATOR" = 0 ]; then
+	for _l in $LAUNCHER_APPS; do
+		mkdir -p "$STAGE/system/product/app/${_l#*:}"
+		cp "$LAUNCHER_DIR/${_l%%:*}.apk" "$STAGE/system/product/app/${_l#*:}/${_l#*:}.apk"
+	done
+	say "launcher: system/product/app/Lawnchair and Lawnicons"
+	LAUNCHER_NOTICE="
+The launcher (UI4), unchanged APKs pinned in ui/launcher.txt by SHA-256 and
+signer, from the IzzyOnDroid repository; their source is at
+https://github.com/LawnchairLauncher:
+  system/product/app/Lawnchair  Lawnchair (GPL-3.0)
+  system/product/app/Lawnicons  Lawnicons (Apache-2.0)"
+elif [ -n "$LAUNCHER_DIR" ]; then
+	say "launcher: left out on the emulator (nothing mounts system/ there)"
+fi
+
 cat >"$STAGE/NOTICE" <<EOF
 Antumbra module $VERSION
 
@@ -314,6 +345,7 @@ sources (see antumbra/android/*/README.md and sources.lock):
   lists/dnsfilter.list      compiled from HaGeZi's lists (GPL-3.0) and
                             Antumbra's own; its header names every source
   lists/doh-ipv4.txt        from HaGeZi's DoH server list (GPL-3.0)
+$LAUNCHER_NOTICE
 EOF
 
 # Modes: everything 0644, directories and programs 0755. customize.sh sets

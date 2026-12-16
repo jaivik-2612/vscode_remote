@@ -2451,22 +2451,23 @@ S_STARTED=0 SES_CELL=off
 # is added to the next turn's wait (regressions-3); the live list of apps
 # with carrier privileges (MOD10) comes after the word on the cell radio,
 # and a turn that read or told it checks the ports too; so does a turn in
-# which the look (UI2) asked the settings provider.
+# which the look (UI2) asked the settings provider, or the launcher (UI4)
+# a system service.
 # line_of PATTERN: the number of the one line of service.sh that is
 # exactly PATTERN (a fixed string, the indentation included).
 line_of() { grep -n -x -F "$1" "$MODULE/service.sh" | sed 's/:.*//'; }
 # shellcheck disable=SC2016 # lines of service.sh, not expanded here
 r="$(line_of '		cell_step "$NOW"') $(line_of '		cell_tell "$NOW"') $(line_of '		cell_offer_tell "$NOW"')"
 # shellcheck disable=SC2016 # lines of service.sh, not expanded here
-r="$r $(line_of '		priv_step "$NOW"') $(line_of '		look_step "$NOW"')"
+r="$r $(line_of '		priv_step "$NOW"') $(line_of '		look_step "$NOW"') $(line_of '		launcher_step "$NOW"')"
 # shellcheck disable=SC2016 # lines of service.sh, not expanded here
-r="$r $(line_of '		{ [ "$CELL_LOOKED" = "$NOW" ] || [ "$CELL_OFFER_TOLD" = "$NOW" ] || [ "$PRIV_TURN" = "$NOW" ] || [ "$LOOK_TURN" = "$NOW" ]; } && ports_check')"
+r="$r $(line_of '		{ [ "$CELL_LOOKED" = "$NOW" ] || [ "$CELL_OFFER_TOLD" = "$NOW" ] || [ "$PRIV_TURN" = "$NOW" ] || [ "$LOOK_TURN" = "$NOW" ] || [ "$LAUNCH_TURN" = "$NOW" ]; } && ports_check')"
 case $r in
-[0-9]*' '[0-9]*' '[0-9]*' '[0-9]*' '[0-9]*' '[0-9]*)
-	# shellcheck disable=SC2086 # six line numbers
+[0-9]*' '[0-9]*' '[0-9]*' '[0-9]*' '[0-9]*' '[0-9]*' '[0-9]*)
+	# shellcheck disable=SC2086 # seven line numbers
 	set -- $r
-	step_check "service.sh: look, word, word on the cell radio, the live list, the palette, then the port check, one after the other ($r)" \
-		test "$2" = $(($1 + 1)) -a "$3" = $(($2 + 1)) -a "$4" = $(($3 + 1)) -a "$5" = $(($4 + 1)) -a "$6" = $(($5 + 1))
+	step_check "service.sh: look, word, word on the cell radio, the live list, the palette, the launcher, then the port check, one after the other ($r)" \
+		test "$2" = $(($1 + 1)) -a "$3" = $(($2 + 1)) -a "$4" = $(($3 + 1)) -a "$5" = $(($4 + 1)) -a "$6" = $(($5 + 1)) -a "$7" = $(($6 + 1))
 	;;
 *) bad "service.sh: look, words, then the port check: lines not found ($r)" ;;
 esac
@@ -4565,7 +4566,82 @@ if look_step 800; then ok "look_step: returns 0 after a failed write"; else bad 
 # shellcheck disable=SC2016 # literal text of service.sh
 if grep -q '^		look_step "\$NOW"$' "$MODULE/service.sh"; then ok "service.sh: look_step at every turn"; else bad "service.sh: look_step not called"; fi
 # shellcheck disable=SC2016 # literal text of service.sh
-if grep -q '\[ "\$LOOK_TURN" = "\$NOW" \]; } && ports_check' "$MODULE/service.sh"; then ok "service.sh: ports checked again after the look"; else bad "service.sh: no ports check after the look"; fi
+if grep -q '\[ "\$LOOK_TURN" = "\$NOW" \] ||' "$MODULE/service.sh"; then ok "service.sh: ports checked again after the look"; else bad "service.sh: no ports check after the look"; fi
+
+# --- UI4: the launcher (launcher_step) ----------------------------------------------
+# FAKE_USER the foreground user (look_current_user, faked above);
+# FAKE_PREFS what lib/lawnchair-prefs.sh says; FAKE_HOME_FAIL makes the home
+# app fail. Calls go to LOOK_CALLS.
+launcher_prefs() {
+	echo "prefs $1" >>"$LOOK_CALLS"
+	printf '%s\n' "$FAKE_PREFS"
+}
+launcher_home() {
+	echo "home $1" >>"$LOOK_CALLS"
+	[ "${FAKE_HOME_FAIL:-0}" = 0 ]
+}
+launcher_reset() {
+	LAUNCH_DONE='' LAUNCH_NEXT=0 LAUNCH_TURN='' FAKE_HOME_FAIL=0
+	: >"$LOOK_CALLS"
+	: >"$LOGDIR/module.log"
+}
+OLD_MODDIR=$MODDIR
+MODDIR=$LOGDIR/mod
+# Without the launcher in the module: nothing asked.
+launcher_reset
+FAKE_USER=0
+FAKE_PREFS='lawnchair-prefs: wrote files/datastore/preferences.preferences_pb (94 bytes);'
+launcher_step 100
+expect "launcher_step: no Lawnchair in the module, nothing asked" "" "$(calls)"
+expect "launcher_step: no Lawnchair in the module, no turn marked" "" "$LAUNCH_TURN"
+mkdir -p "$MODDIR/system/product/app/Lawnchair"
+: >"$MODDIR/system/product/app/Lawnchair/Lawnchair.apk"
+# Lawnchair not started yet for user 0: settings written, then the home app.
+launcher_reset
+launcher_step 100
+expect "launcher_step: first start, settings then the home app" "prefs 0|home 0" "$(calls)"
+expect "launcher_step: the turn is marked (the ports are checked again)" 100 "$LAUNCH_TURN"
+if said "launcher: first settings written and Lawnchair made the home app for user 0"; then ok "launcher_step: logged"; else bad "launcher_step: not logged"; fi
+: >"$LOOK_CALLS"
+launcher_step 103
+launcher_step 105
+expect "launcher_step: the same user, nothing asked again" "" "$(calls)"
+# A session's throwaway user (AM1) in which Lawnchair has started already:
+# its files are left, and so is its home app.
+FAKE_USER=10
+FAKE_PREFS='lawnchair-prefs: files/datastore/preferences.preferences_pb already exists, left as it is; shared_prefs/com.android.launcher3.prefs.xml already exists, left as it is'
+launcher_step 110
+expect "launcher_step: started before, the home app left as it is" "prefs 10" "$(calls)"
+if said "launcher: Lawnchair has started before for user 10; left as it is"; then ok "launcher_step: 'left' logged"; else bad "launcher_step: 'left' not logged"; fi
+# Lawnchair not installed for the user; then a failed write; then a home
+# app that cannot be set: each tried once, logged, and the loop goes on.
+launcher_reset
+FAKE_USER=11
+FAKE_PREFS='lawnchair-prefs: app.lawnchair is not installed for user 11'
+launcher_step 200
+expect "launcher_step: not installed, no home app" "prefs 11" "$(calls)"
+if said "launcher: Lawnchair is not installed for user 11"; then ok "launcher_step: 'not installed' logged"; else bad "launcher_step: 'not installed' not logged"; fi
+launcher_reset
+FAKE_USER=12
+FAKE_PREFS='lawnchair-prefs: could not write /data/user/12/app.lawnchair/files/datastore/preferences.preferences_pb'
+launcher_step 300
+expect "launcher_step: a failed write, no home app" "prefs 12" "$(calls)"
+if said "launcher: the first settings could not be written for user 12"; then ok "launcher_step: the failure logged"; else bad "launcher_step: the failure not logged"; fi
+launcher_reset
+FAKE_USER=13 FAKE_HOME_FAIL=1
+FAKE_PREFS='lawnchair-prefs: wrote files/datastore/preferences.preferences_pb (94 bytes);'
+if launcher_step 400; then ok "launcher_step: returns 0 when the home app fails"; else bad "launcher_step: returns non-zero"; fi
+if said "launcher: first settings written for user 13; the home app could not be set"; then ok "launcher_step: the home app's failure logged"; else bad "launcher_step: the home app's failure not logged"; fi
+# A foreground user that cannot be read: nothing asked.
+launcher_reset
+for FAKE_USER in '' 'Error: no activity service' -5; do
+	launcher_step 500
+	LAUNCH_NEXT=0
+done
+expect "launcher_step: an unreadable foreground user, nothing asked" "" "$(calls)"
+MODDIR=$OLD_MODDIR
+# shellcheck disable=SC2016 # literal text of service.sh
+if grep -q '\[ "\$LAUNCH_TURN" = "\$NOW" \]; } && ports_check' "$MODULE/service.sh"; then ok "service.sh: ports checked again after the launcher"; else bad "service.sh: no ports check after the launcher"; fi
 
 # --- MOD15 against a real Android 17 dump (CI16): 'dumpsys telecom' from the
 # CI's Android 17 emulator (run 54, aosp_atd, no calls) --------------------------

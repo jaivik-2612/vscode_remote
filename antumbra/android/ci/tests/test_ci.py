@@ -11,6 +11,7 @@ import contextlib
 import io
 import ipaddress
 import json
+import hashlib
 import os
 import re
 import socket
@@ -2353,7 +2354,53 @@ class LawnchairPrefsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             r = self._run(root, "absent")
             self.assertEqual(r.returncode, 1)
-            self.assertIn("not installed", r.stdout)
+            self.assertIn("not installed for user 0", r.stdout)
+
+    def test_bad_user(self):
+        with tempfile.TemporaryDirectory() as root:
+            env = dict(os.environ, ANTUMBRA_APP_DATA=root)
+            r = subprocess.run(["sh", self.SCRIPT, "p", "1;x"], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("bad user", r.stdout)
+
+
+class FetchLauncherTest(unittest.TestCase):
+    """ui/fetch-launcher.sh: an APK is kept only with the pinned SHA-256 and signer."""
+
+    SCRIPT = os.path.join(os.path.dirname(CI), "ui", "fetch-launcher.sh")
+
+    def _run(self, d, sha, cert):
+        apk = os.path.join(d, "a.apk")
+        with open(apk, "wb") as f:
+            f.write(b"apk")
+        signer = os.path.join(d, "apksigner")
+        with open(signer, "w") as f:
+            f.write("#!/bin/sh\necho 'Signer #1 certificate SHA-256 digest: AB12'\n")
+        os.chmod(signer, 0o755)
+        lst = os.path.join(d, "list.txt")
+        with open(lst, "w") as f:
+            f.write("# comment\n\napp.x\t1\tfile://%s\t%s\t%s\n" % (apk, sha, cert))
+        out = os.path.join(d, "out")
+        r = subprocess.run(["sh", self.SCRIPT, "--out", out, "--list", lst, "--apksigner", signer],
+                           capture_output=True, text=True)
+        return r, os.path.join(out, "app.x.apk")
+
+    def test_pinned(self):
+        good = hashlib.sha256(b"apk").hexdigest()
+        with tempfile.TemporaryDirectory() as d:
+            r, got = self._run(d, good, "ab12")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(os.path.isfile(got))
+        with tempfile.TemporaryDirectory() as d:
+            r, got = self._run(d, "0" * 64, "ab12")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("not the pinned", r.stderr)
+            self.assertFalse(os.path.exists(got))
+        with tempfile.TemporaryDirectory() as d:
+            r, got = self._run(d, good, "cd34")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("signer ab12", r.stderr)
+            self.assertFalse(os.path.exists(got))
 
 
 if __name__ == "__main__":

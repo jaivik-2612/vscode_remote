@@ -940,6 +940,68 @@ look_step() {
 	return 0
 }
 
+# --- The launcher (UI4) ----------------------------------------------------------------
+#
+# The module carries Lawnchair and Lawnicons as system apps
+# (system/product/app, build-module.sh --launcher), so Android installs them
+# for every user. Before Lawnchair first starts for a user, the module
+# writes its first settings (lib/lawnchair-prefs.sh: no dock search bar, At
+# a Glance or feed page, 5 columns, themed icons, the drawer's search on
+# the device only), points Launcher3's first layout at Welcome's
+# LayoutProvider (Settings.Secure launcher3.layout.provider: Phone,
+# Messages, Contacts and Camera in the dock), and makes Lawnchair that
+# user's home app (the HOME role). It does this once per user in the
+# foreground, and only when lawnchair-prefs.sh wrote a file: a user in
+# which Lawnchair has started already keeps the settings and the home app
+# the person chose. Without the launcher in the module (a build without
+# --launcher, or the emulator) nothing is done. The log names the user
+# number only.
+LAUNCH_PKG=app.lawnchair
+LAUNCH_LAYOUT=org.antumbra.welcome.launcher
+LAUNCH_DONE=  # the user handled (or found without Lawnchair)
+LAUNCH_NEXT=0 # when to look again (uptime)
+LAUNCH_TURN=  # the turn (NOW) in which a system service was asked
+
+# launcher_prefs USER: lib/lawnchair-prefs.sh's one line for that user.
+launcher_prefs() {
+	$TB timeout 20 /system/bin/sh "$MODDIR/lib/lawnchair-prefs.sh" "$LAUNCH_PKG" "$1" 2>&1
+}
+
+# launcher_home USER: the layout provider and the HOME role for that user.
+launcher_home() {
+	$TB timeout 10 /system/bin/settings --user "$1" put secure launcher3.layout.provider "$LAUNCH_LAYOUT" >/dev/null 2>&1
+	$TB timeout 10 /system/bin/cmd role add-role-holder --user "$1" android.app.role.HOME "$LAUNCH_PKG" 0 >/dev/null 2>&1
+}
+
+# launcher_step NOW: every 5 seconds, the user in the foreground; for a
+# user not yet handled, Lawnchair's first settings and the home app, as
+# above. Sets LAUNCH_TURN when it asked a system service. Always returns 0.
+launcher_step() {
+	[ "$1" -ge "$LAUNCH_NEXT" ] || return 0
+	LAUNCH_NEXT=$(($1 + 5))
+	[ -f "$MODDIR/system/product/app/Lawnchair/Lawnchair.apk" ] || return 0
+	_lc_u=$(look_current_user)
+	look_user_ok "$_lc_u" || return 0
+	[ "$_lc_u" = "$LAUNCH_DONE" ] && return 0
+	LAUNCH_DONE=$_lc_u
+	# shellcheck disable=SC2034 # read by service.sh
+	LAUNCH_TURN=$1
+	_lc_said=$(launcher_prefs "$_lc_u")
+	case $_lc_said in
+	*' wrote '*)
+		if launcher_home "$_lc_u"; then
+			log "launcher: first settings written and Lawnchair made the home app for user $_lc_u"
+		else
+			log "launcher: first settings written for user $_lc_u; the home app could not be set"
+		fi
+		;;
+	*'not installed'*) log "launcher: Lawnchair is not installed for user $_lc_u" ;;
+	*'already exists'*) log "launcher: Lawnchair has started before for user $_lc_u; left as it is" ;;
+	*) log "launcher: the first settings could not be written for user $_lc_u" ;;
+	esac
+	return 0
+}
+
 # --- The cell radio ------------------------------------------------------------------
 #
 # The cell radio stays off unless the session chose Phone mode at Start and
