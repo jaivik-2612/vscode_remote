@@ -12,6 +12,8 @@
 #     widget there instead.
 #   enable_feed false: no feed page left of the home screen (Google's).
 #   drawer_columns 5: the app drawer in 5 columns, as OxygenOS has it.
+#   search_algorithm "appSearch": the drawer's search finds installed apps
+#     on the device only, never web suggestions from a search provider.
 # In its SharedPreferences (shared_prefs/com.android.launcher3.prefs.xml,
 # Launcher3's file, where Lawnchair keeps its grid and icon settings):
 #   pref_workspaceColumns and pref_hotseatColumns 5: the home screen and
@@ -20,6 +22,8 @@
 #     (pref_themedIconPackPackage) as the themed icon pack: monochrome
 #     icons in the system palette (UI2's), on the home screen and in the
 #     drawer.
+#   pref_searchResultStartPageSuggestion false: no suggestions under the
+#     drawer's empty search bar either.
 #
 # Only a first start is changed: a file that exists is Lawnchair's, and
 # the owner's own choices in it are never overwritten.
@@ -62,6 +66,7 @@ store() {
 	num_entry enable_smartspace 1 0
 	num_entry enable_feed 1 0
 	num_entry drawer_columns 3 5
+	str_entry search_algorithm appSearch
 }
 shared() {
 	cat <<EOF
@@ -72,6 +77,7 @@ shared() {
     <boolean name="themed_icons" value="true" />
     <boolean name="drawer_themed_icons" value="true" />
     <string name="pref_themedIconPackPackage">$ICONS</string>
+    <boolean name="pref_searchResultStartPageSuggestion" value="false" />
 </map>
 EOF
 }
@@ -100,5 +106,5 @@ place() {
 place "$STORE" 700 600 store || { echo "lawnchair-prefs: could not write $STORE"; exit 1; }
 place "$SHARED" 771 660 shared || { echo "lawnchair-prefs: could not write $SHARED"; exit 1; }
 what=''
-[ -z "$stopped" ] || what=": dock search bar, At a Glance and feed off; 5 columns; Lawnicons themed icons"
+[ -z "$stopped" ] || what=": dock search bar, At a Glance and feed off; 5 columns; Lawnicons themed icons; drawer search on the device only"
 echo "lawnchair-prefs:${said%;} (owner $owner, label ${label:-unread})$what"

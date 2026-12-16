@@ -2325,7 +2325,8 @@ class LawnchairPrefsTest(unittest.TestCase):
                 prefs[e[1].decode()] = dict(self._fields(e[2]))
             self.assertEqual(prefs, {"hotseat_mode": {5: b"disabled"},
                                      "enable_smartspace": {1: 0}, "enable_feed": {1: 0},
-                                     "drawer_columns": {3: 5}})
+                                     "drawer_columns": {3: 5},
+                                     "search_algorithm": {5: b"appSearch"}})
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
             xmlf = os.path.join(root, "p", "shared_prefs", "com.android.launcher3.prefs.xml")
             m = ET.parse(xmlf).getroot()
@@ -2333,7 +2334,8 @@ class LawnchairPrefsTest(unittest.TestCase):
             self.assertEqual(got, {
                 "pref_workspaceColumns": ("int", "5"), "pref_hotseatColumns": ("int", "5"),
                 "themed_icons": ("boolean", "true"), "drawer_themed_icons": ("boolean", "true"),
-                "pref_themedIconPackPackage": ("string", "app.lawnchair.lawnicons")})
+                "pref_themedIconPackPackage": ("string", "app.lawnchair.lawnicons"),
+                "pref_searchResultStartPageSuggestion": ("boolean", "false")})
             self.assertEqual(os.stat(xmlf).st_mode & 0o777, 0o660)
             for d in ("files", "shared_prefs"):
                 self.assertEqual(os.stat(os.path.join(root, "p", d)).st_mode & 0o777, 0o771)
