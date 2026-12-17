@@ -331,17 +331,25 @@ screen_size() {
 
 # Finds $1 on screen, scrolling down (then up) through the page if needed.
 # Prints "x y checked enabled".
+# locate ID: "x y checked enabled" of control ID, scrolling to it if it is
+# not on screen: from the top down in slow steps that do not fling, until a
+# dump shows nothing new (the page's end). Fast swipes flung the page past
+# the rows between two dumps (runs 85 and 90: 'On for apps you choose' and
+# every other location row never on screen).
 locate() {
-    local id=$1 node w h i
+    local id=$1 node w h prev='' cur
     read -r w h < <(screen_size)
-    for i in 1 2 3 4 5 6 7 8; do
-        node=$(dump_ui | find_node "$id" || true)
+    node=$(dump_ui | find_node "$id" || true)
+    if [ -n "$node" ]; then echo "$node"; return 0; fi
+    to_top
+    for _ in $(seq 1 12); do
+        cur=$(dump_ui || true)
+        node=$(printf '%s' "$cur" | find_node "$id" || true)
         if [ -n "$node" ]; then echo "$node"; return 0; fi
-        if [ "$i" -le 5 ]; then
-            a shell input swipe $((w / 2)) $((h * 6 / 10)) $((w / 2)) $((h * 3 / 10)) 300
-        else
-            a shell input swipe $((w / 2)) $((h * 3 / 10)) $((w / 2)) $((h * 8 / 10)) 300
-        fi
+        [ "$cur" != "$prev" ] || break
+        prev=$cur
+        a shell input swipe $((w / 2)) $((h * 7 / 10)) $((w / 2)) $((h * 3 / 10)) 1000
+        sleep 0.5
     done
     return 1
 }

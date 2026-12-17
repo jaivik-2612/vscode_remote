@@ -859,7 +859,8 @@ cat >"$work/fakeui.py" <<'FAKEUI'
 # children on screen, so a card cut off by an edge shows only some of its
 # texts. "tap X Y" applies Welcome's rules to the control at Y; "swipe
 # X1 Y1 X2 Y2 MS" scrolls the page by Y1 - Y2, half as far again for a
-# fast swipe (under 500 ms: a fling). WEL10: the emergency card on both
+# fast swipe (under 500 ms: a fling; eight times with the bug
+# "longfling"). WEL10: the emergency card on both
 # screens, by Welcome's rules (the number from the fake print, the state
 # lines from the SIM's slots, the radio row and the VoLTE row, or the CI
 # hook's), and Show my position ("pos": idle, looking, found, stopped;
@@ -1253,7 +1254,10 @@ elif what == "fix":
             fd_write("location", "0")
 elif what == "swipe":
     y1, y2, ms = int(sys.argv[4]), int(sys.argv[6]), int(sys.argv[7]) if len(sys.argv) > 7 else 300
-    st["offset"] = min(max(off + int((y1 - y2) * (1.5 if ms < 500 else 1.0)), 0), max_offset(content))
+    # "longfling": a fling as long as a real one, many screens, never
+    # stopping on a row between two dumps.
+    fling = 8.0 if "longfling" in bugs else 1.5
+    st["offset"] = min(max(off + int((y1 - y2) * (fling if ms < 500 else 1.0)), 0), max_offset(content))
 if what in ("tap", "swipe", "leave", "fix"):
     with open(path, "w") as f:
         json.dump(st, f)
@@ -1871,6 +1875,21 @@ for case_ in "location_taps_ignored|$P1's switch did not come on" "precision_ign
     loc_ui "${case_%|*}"
     if "$script" choose-location --precise $P1 2>"$work/err"; then bad "choose-location passed with ${case_%|*}"; else
         grep -qF "${case_#*|}" "$work/err" && pass "choose-location fails with ${case_%|*}" || bad "choose-location with ${case_%|*}: $(cat "$work/err")"
+    fi
+done
+# Run 85, run 90: 'On for apps you choose' was not on screen, no location
+# row was: fast swipes fling the page past the rows between two dumps. A
+# control is looked for from the top down in slow steps instead, from
+# wherever the page starts.
+for start_ in 0 900 99999; do
+    loc_ui longfling
+    python3 -I -c 'import json, sys; p = sys.argv[1]; s = json.load(open(p)); s["offset"] = int(sys.argv[2]); json.dump(s, open(p, "w"))' "$work/ui-state.json" "$start_"
+    if "$script" choose-location --precise $P1 2>"$work/err"; then
+        [ "$(location_state)" = "True {\"$P1\": \"precise\"}" ] &&
+            pass "choose-location with long flings, the page at $start_" ||
+            bad "choose-location with long flings, the page at $start_: $(location_state); $(cat "$work/err")"
+    else
+        bad "choose-location with long flings, the page at $start_: $(cat "$work/err")"
     fi
 done
 loc_ui
