@@ -300,10 +300,6 @@ if (process.argv.includes('--pwa')) {
 
   const pwaPage = forMode('pwa');
   const workerSource = await readFile('web/pwa/sw.js', 'utf8');
-  // Hash the worker alongside the page: a fix to the worker alone must still
-  // land in a fresh cache rather than inheriting the previous build's.
-  const version = createHash('sha256')
-    .update(pwaPage).update(workerSource).digest('hex').slice(0, 12);
   const split = pwaPage.indexOf('<header');
   const pwaHead = `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -317,7 +313,52 @@ if (process.argv.includes('--pwa')) {
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">`;
   const registration = `<script>
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  addEventListener('load', () => navigator.serviceWorker.register('./sw.js'));
+  // The whole app is one cached document, so a deploy only reaches an
+  // installed home-screen app when a new worker takes over the page. The
+  // worker already calls skipWaiting() and claim(), so it takes over as soon
+  // as it installs — but nothing told the page, which went on showing the
+  // copy it had rendered from the old cache. That is why a home-screen
+  // shortcut could sit on an old build across several launches.
+  var hadController = !!navigator.serviceWorker.controller;
+  var reloading = false;
+  var edited = false;
+
+  // Reloading would throw away anything half-typed, so track whether this
+  // visit has touched the form at all.
+  addEventListener('input', function () { edited = true; }, true);
+  addEventListener('change', function () { edited = true; }, true);
+
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    // A new worker is in charge, so the cache now holds the new build.
+    // hadController rules out the very first visit, where control is taken
+    // for the first time and there is nothing stale to replace.
+    if (reloading || !hadController) return;
+    if (edited) return; // next launch picks it up instead of losing the entry
+    reloading = true;
+    location.reload();
+  });
+
+  addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js').then(function (reg) {
+      // Opening from the home screen often resumes the page rather than
+      // loading it afresh, and a resume runs no update check of its own, so
+      // ask for one whenever the app comes back to the foreground.
+      function check() {
+        if (document.visibilityState === 'visible') reg.update().catch(function () {});
+      }
+      // visibilitychange fires at the document, so listen there: a listener on
+      // window only catches it while it bubbles, which a synthesised event or
+      // a stopped propagation can miss. pageshow covers the back/forward cache
+      // restore that an iOS home-screen app resumes through, where no load
+      // event runs at all.
+      document.addEventListener('visibilitychange', check);
+      addEventListener('pageshow', check);
+      addEventListener('focus', check);
+      check();
+    }).catch(function () {
+      // Offline, or storage blocked: the app still runs, just without caching.
+    });
+  });
 }
 </script>`;
   const pwaDoc = `<!doctype html>
@@ -331,6 +372,15 @@ ${registration}
 </body>
 </html>
 `;
+
+  // Hash the finished document, not just the page body, and the worker with
+  // it. An earlier version hashed only the bundled page and the worker
+  // source, which left the registration script out — so a change to the
+  // update logic itself produced a byte-identical sw.js, the browser saw no
+  // new worker, and the fix could never install itself. The document carries
+  // no version string of its own, so hashing it here is not circular.
+  const version = createHash('sha256')
+    .update(pwaDoc).update(workerSource).digest('hex').slice(0, 12);
 
   await mkdir('dist/pwa', { recursive: true });
   await writeFile('dist/pwa/index.html', pwaDoc);
