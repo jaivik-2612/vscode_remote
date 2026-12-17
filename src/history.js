@@ -67,27 +67,47 @@ const TMX_QUERY =
   'interval: $interval, start: $start, end: $end) { dateTime open high low close volume } }';
 
 /**
+ * Build the TMX request as a URL.
+ *
+ * This is sent as a GET with no headers of our own, and that is load-bearing
+ * rather than stylistic. The obvious form — POST, `Content-Type:
+ * application/json`, a `Locale` header — is not a CORS "simple request", so a
+ * browser sends a preflight OPTIONS first. TMX answers that preflight with
+ * 204 and no `Access-Control-Allow-Origin` at all, under every combination of
+ * origin and requested headers, so the browser rejects it and the real
+ * request is never sent. The endpoint's own POST response does carry
+ * `Access-Control-Allow-Origin: *`, which makes the failure easy to miss: the
+ * header is there, on a response the browser never reaches.
+ *
+ * A GET carrying the query in the URL has no non-safelisted headers and a
+ * method on the simple list, so no preflight happens, and the `*` on the
+ * response is the only thing the browser needs.
+ */
+export function tmxRequestUrl(symbol, now = new Date()) {
+  const url = new URL(TMX_ENDPOINT);
+  url.searchParams.set('operationName', 'getTimeSeriesData');
+  url.searchParams.set('query', TMX_QUERY);
+  url.searchParams.set('variables', JSON.stringify({
+    symbol,
+    freq: 'day',
+    interval: 1,
+    start: isoDaysAgo(LOOKBACK_DAYS, now),
+    end: isoDaysAgo(0, now),
+  }));
+  return url.toString();
+}
+
+/**
  * Two years of daily bars for a Canadian listing. Returns the raw response
  * text, which parseMarketData() already knows how to read.
  */
 export async function fetchTmx(symbol, { fetchImpl = fetch, now = new Date() } = {}) {
   let response;
   try {
-    response = await fetchImpl(TMX_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Locale: 'en' },
-      body: JSON.stringify({
-        operationName: 'getTimeSeriesData',
-        variables: {
-          symbol,
-          freq: 'day',
-          interval: 1,
-          start: isoDaysAgo(LOOKBACK_DAYS, now),
-          end: isoDaysAgo(0, now),
-        },
-        query: TMX_QUERY,
-      }),
-    });
+    // No second argument on purpose: adding headers, or a method other than
+    // GET, would make this a preflighted request that TMX refuses. See
+    // tmxRequestUrl() above.
+    response = await fetchImpl(tmxRequestUrl(symbol, now));
   } catch (error) {
     throw new HistoryError('network', `TMX unreachable: ${error.message}`);
   }
