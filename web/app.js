@@ -7,7 +7,7 @@ import {
   valuation, valueCurve, employeeGrantValue, yearsFromDays,
   impliedVol, priceBounds, blackScholes as bs, binomial,
   ensembleValuation, series as seriesTools, market, decision,
-  attribution, reverse,
+  attribution, reverse, history,
 } from '../src/index.js';
 
 const $ = (id) => document.getElementById(id);
@@ -390,23 +390,33 @@ function renderGrant() {
 /* ------------------------------------------------- market reference data */
 
 /**
- * The artifact build embeds the ticker directory and yield curves before
- * this script runs; the dev build fetches them from the static server. The
- * presence of the embedded blob is also how the page knows it cannot reach
- * the network (the artifact host blocks all external requests), which
- * switches ticker selection from live fetching to the manual data panel.
+ * Every built page embeds the ticker directory and yield curves before this
+ * script runs; the dev build fetches them from the static server instead.
+ * Whether the page may fetch PRICE HISTORY is a separate question, answered
+ * by the build marker below rather than by the presence of this blob: only
+ * the artifact host blocks outbound requests.
  */
 const ensembleForm = $('ensemble-form');
 
 const EMBEDDED = globalThis.__MARKET_DATA__ ?? null;
-const IS_ARTIFACT = EMBEDDED !== null;
+/** The ticker directory and rate curves ride inside every built page. */
+const HAS_EMBEDDED_REFERENCE = EMBEDDED !== null;
+/**
+ * Which build this is: 'artifact', 'app', 'pwa', or 'dev' when served
+ * straight from web/ by server.js. Only the artifact host blocks outbound
+ * requests, so only the artifact is barred from fetching price history —
+ * a distinction the embedded blob used to stand in for, which left the PWA
+ * and the Android app on the manual paste path they never needed.
+ */
+const BUILD = globalThis.__FAIRSHARE_BUILD__ ?? 'dev';
+const CAN_FETCH_HISTORY = BUILD !== 'artifact';
 
 const reference = { tickers: null, rates: null };
 
 async function loadReferenceData() {
   const status = $('ticker-status');
   try {
-    if (IS_ARTIFACT) {
+    if (HAS_EMBEDDED_REFERENCE) {
       reference.tickers = EMBEDDED.tickers;
       reference.rates = EMBEDDED.rates;
     } else {
@@ -564,36 +574,239 @@ async function chooseTicker(entry) {
   // A premium typed for the previous ticker means nothing for this one.
   for (const node of document.querySelectorAll('.be-premium')) node.value = '';
 
-  if (IS_ARTIFACT) {
+  if (!CAN_FETCH_HISTORY) {
     renderFetchPanel(entry);
     if (ensembleForm.elements.prices.value.trim()) renderEnsemble();
     return;
   }
 
   const status = $('ticker-status');
-  status.textContent = `Fetching two years of ${entry.symbol} from ` +
-    `${entry.country === 'CA' ? 'TMX' : 'Nasdaq'}…`;
+  const needsKey = history.needsApiKey(entry);
+  const provider = needsKey ? 'Alpha Vantage' : 'TMX';
+
+  // A series already fetched today is reused rather than re-requested: the
+  // free Alpha Vantage tier allows 25 requests a day, so re-picking a ticker
+  // must not cost one.
+  const cached = readCachedSeries(entry);
+  if (cached) {
+    applyMarketData(cached, entry, `${cached.source} (cached today)`);
+    status.textContent = directoryStatus();
+    $('fetch-panel').hidden = true;
+    hideKeyPanel();
+    return;
+  }
+
+  if (needsKey && !storedApiKey()) {
+    // Ask for the key instead of spending a request that cannot succeed.
+    showKeyPanel(entry, null);
+    status.textContent = directoryStatus();
+    renderFetchPanel(entry);
+    return;
+  }
+
+  status.textContent = `Fetching ${history.LOOKBACK_CLOSES} closes for ${entry.symbol} from ${provider}…`;
   $('fetch-panel').hidden = true;
   try {
-    const response = await fetch(
-      `/api/history?symbol=${encodeURIComponent(entry.symbol)}&exchange=${entry.exchange}`);
-    const payload = await response.json();
+    const result = await history.fetchHistory(entry, {
+      apiKey: storedApiKey(),
+      cachedSymbol: readCachedSymbol(entry),
+    });
     if (generation !== fetchGeneration) return; // a newer selection superseded this one
-    if (!payload.ok) throw new Error(payload.error);
-    const parsed = market.parseMarketData(payload.body);
-    if (!parsed || parsed.prices.length < 30) throw new Error('provider returned too little data');
-    applyMarketData(parsed, entry, payload.provider);
-    status.textContent =
-      `${count(reference.tickers.tickers.length)} listings across ${market.MARKETS.length} markets · ` +
-      `directory as of ${reference.tickers.asOf}`;
+
+    const parsed = market.parseMarketData(result.body);
+    if (!parsed || parsed.prices.length < 30) {
+      throw new history.HistoryError('no-data', `${provider} returned too little data`);
+    }
+    const trimmed = history.trimToLookback(parsed);
+    if (result.avSymbol) writeCachedSymbol(entry, result.avSymbol);
+    writeCachedSeries(entry, trimmed);
+    applyMarketData(trimmed, entry, result.provider);
+    status.textContent = directoryStatus();
+    hideKeyPanel();
   } catch (error) {
     if (generation !== fetchGeneration) return;
-    // The live path failed (offline, provider down): fall back to the same
-    // manual panel the artifact uses rather than dead-ending.
-    status.textContent = `Live fetch failed: ${error.message}`;
+    // Every failure still leaves the manual paste panel as a way through, so
+    // a spent quota or an unlisted symbol is a detour rather than a dead end.
+    status.textContent = describeFetchFailure(error, entry, provider);
+    if (error?.kind === 'needs-key' || error?.kind === 'rate-limited') {
+      showKeyPanel(entry, error);
+    }
     renderFetchPanel(entry);
   }
 }
+
+/** The idle status line: what the directory holds and how fresh it is. */
+function directoryStatus() {
+  return `${count(reference.tickers.tickers.length)} listings across ` +
+    `${market.MARKETS.length} markets · directory as of ${reference.tickers.asOf}`;
+}
+
+/** Plain-language account of why a fetch did not produce prices. */
+function describeFetchFailure(error, entry, provider) {
+  switch (error?.kind) {
+    case 'needs-key':
+      return `${entry.symbol} needs an Alpha Vantage key to fetch automatically.`;
+    case 'rate-limited':
+      return 'That key has used its requests for today — paste the prices below, ' +
+        'or try again tomorrow.';
+    case 'unknown-symbol':
+      return `${provider} has no daily history for ${entry.symbol}. Paste it below instead.`;
+    case 'network':
+      return `Could not reach ${provider}. Paste the prices below, or retry when back online.`;
+    default:
+      return `Automatic fetch failed: ${error?.message ?? 'unknown error'}`;
+  }
+}
+
+/* ------------------------------------------------------- local storage */
+
+/**
+ * Browser storage is best-effort: a private window, blocked site data or a
+ * full quota all make these throw, and none of it is worth failing a price
+ * lookup over. Every read and write is therefore guarded and every reader
+ * tolerates a null.
+ */
+function storageGet(key) {
+  try { return window.localStorage.getItem(key); } catch { return null; }
+}
+
+function storageSet(key, value) {
+  try { window.localStorage.setItem(key, value); return true; } catch { return false; }
+}
+
+function storageRemove(key) {
+  try { window.localStorage.removeItem(key); } catch { /* nothing to undo */ }
+}
+
+const KEY_STORE = 'fairshare.alphaVantageKey';
+const SYMBOL_STORE = 'fairshare.alphaVantageSymbols';
+const SERIES_STORE = 'fairshare.series';
+/** Enough to cover a working session without crowding the storage quota. */
+const SERIES_CACHE_LIMIT = 24;
+
+function storedApiKey() {
+  const key = storageGet(KEY_STORE);
+  return typeof key === 'string' && key.trim() !== '' ? key.trim() : null;
+}
+
+function readJsonStore(name) {
+  const raw = storageGet(name);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed !== null && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+const listingKey = (entry) => `${entry.exchange}|${entry.symbol}`;
+
+function readCachedSymbol(entry) {
+  const found = readJsonStore(SYMBOL_STORE)[listingKey(entry)];
+  return typeof found === 'string' && found !== '' ? found : null;
+}
+
+function writeCachedSymbol(entry, avSymbol) {
+  const store = readJsonStore(SYMBOL_STORE);
+  store[listingKey(entry)] = avSymbol;
+  storageSet(SYMBOL_STORE, JSON.stringify(store));
+}
+
+/** Today in the same ISO form the providers date their rows with. */
+const today = () => new Date().toISOString().slice(0, 10);
+
+function readCachedSeries(entry) {
+  const hit = readJsonStore(SERIES_STORE)[listingKey(entry)];
+  if (!hit || hit.asOf !== today() || !Array.isArray(hit.prices) || hit.prices.length < 30) {
+    return null;
+  }
+  return {
+    prices: hit.prices,
+    dates: Array.isArray(hit.dates) ? hit.dates : null,
+    source: hit.source ?? 'cache',
+    currency: hit.currency ?? null,
+    symbol: entry.symbol,
+    adjusted: false,
+    splits: [],
+  };
+}
+
+function writeCachedSeries(entry, parsed) {
+  const store = readJsonStore(SERIES_STORE);
+  store[listingKey(entry)] = {
+    asOf: today(),
+    prices: parsed.prices,
+    dates: parsed.dates ?? null,
+    source: parsed.source ?? null,
+    currency: parsed.currency ?? null,
+  };
+  // Evict the oldest entries rather than letting the cache grow without end.
+  const keys = Object.keys(store);
+  if (keys.length > SERIES_CACHE_LIMIT) {
+    const stale = keys
+      .sort((a, b) => String(store[a].asOf).localeCompare(String(store[b].asOf)))
+      .slice(0, keys.length - SERIES_CACHE_LIMIT);
+    for (const k of stale) delete store[k];
+  }
+  if (!storageSet(SERIES_STORE, JSON.stringify(store))) {
+    // Quota refused the write; drop the cache rather than keep a partial one.
+    storageRemove(SERIES_STORE);
+  }
+}
+
+/* ----------------------------------------------------------- key panel */
+
+function showKeyPanel(entry, error) {
+  const panel = $('key-panel');
+  const stored = storedApiKey();
+  $('key-title').textContent = stored
+    ? 'Alpha Vantage key'
+    : `Auto-fill ${entry ? entry.symbol : 'this listing'} with a free Alpha Vantage key`;
+  $('key-note').textContent = error?.kind === 'rate-limited'
+    ? 'This key has spent its 25 requests for today. Prices already fetched today are ' +
+      'still reused without a request.'
+    : 'Outside Canada, Alpha Vantage is the only price source a web page is allowed ' +
+      'to read directly. The free key is instant, allows 25 lookups a day, and is ' +
+      'stored only on this device — it is sent to Alpha Vantage and nowhere else. ' +
+      'Canadian listings are fetched from TMX and need no key.';
+  $('key-stored').hidden = !stored;
+  if (stored) {
+    $('key-stored-text').textContent = `Key saved on this device (…${stored.slice(-4)}).`;
+  }
+  $('api-key').value = '';
+  panel.hidden = false;
+}
+
+function hideKeyPanel() {
+  $('key-panel').hidden = true;
+}
+
+$('key-save').addEventListener('click', () => {
+  const field = $('api-key');
+  const value = field.value.trim();
+  if (value === '') return;
+  if (!storageSet(KEY_STORE, value)) {
+    $('key-note').textContent =
+      'This browser refused to store the key (private window, or site data blocked).';
+    return;
+  }
+  field.value = '';
+  // Re-run the selection now that a key exists, so saving is also the retry.
+  if (selectedTicker) chooseTicker(selectedTicker);
+  else hideKeyPanel();
+});
+
+$('api-key').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') { event.preventDefault(); $('key-save').click(); }
+});
+
+$('key-forget').addEventListener('click', () => {
+  storageRemove(KEY_STORE);
+  storageRemove(SYMBOL_STORE);
+  $('key-stored').hidden = true;
+  $('key-note').textContent = 'Key removed from this device.';
+});
 
 /** Fill the history box and dependent fields from a parsed data set. */
 let activeCurrency = null;
@@ -756,9 +969,13 @@ expiryDateInput.addEventListener('input', () => {
  */
 function renderFetchPanel(entry) {
   const panel = $('fetch-panel');
+  // In the artifact the page genuinely cannot reach the network, so Sheets is
+  // the only way in. In the PWA and the app it is the fallback for a listing
+  // the providers cannot serve, and claiming otherwise would be untrue.
+  const why = CAN_FETCH_HISTORY ? 'if the automatic fetch cannot serve it' : 'this page cannot fetch data itself';
   $('fetch-title').textContent = entry
-    ? `Get ${entry.symbol} closes with Google Sheets (this page cannot fetch data itself):`
-    : 'Get closing prices with Google Sheets (this page cannot fetch data itself):';
+    ? `Get ${entry.symbol} closes with Google Sheets (${why}):`
+    : `Get closing prices with Google Sheets (${why}):`;
 
   // With no ticker chosen yet the instructions still teach the flow, using
   // an example formula; picking a ticker above swaps in the exact one.
@@ -806,20 +1023,15 @@ function renderFetchPanel(entry) {
     'Select the two filled columns (click A1, then Ctrl/Cmd-A), copy, and ' +
     'paste them below — dates, split adjustment and the rest are handled.' });
 
-  const alternatives = [];
-  const stooq = entry ? market.stooqSymbol(entry.symbol, entry.exchange) : null;
-  if (stooq) {
-    alternatives.push(`<a href="https://stooq.com/q/d/l/?s=${encodeURIComponent(stooq)}&i=d" ` +
-      `target="_blank" rel="noopener">Stooq CSV download</a>`);
-  }
-  if (entry) {
-    const yahoo = market.yahooSymbol(entry.symbol, entry.exchange);
-    alternatives.push(`<a href="https://query1.finance.yahoo.com/v8/finance/chart/` +
-      `${encodeURIComponent(yahoo)}?range=2y&interval=1d" target="_blank" ` +
-      `rel="noopener">Yahoo Finance JSON</a>`);
-    steps.push({ html: `No Google account handy? ${alternatives.join(' or ')} ` +
-      'drop straight in too.' });
-  }
+  // This step used to offer a Stooq CSV link and a Yahoo chart-API link as
+  // alternatives to Sheets. Both are gone: Stooq now answers automated
+  // requests with a scripted interstitial rather than the CSV, and Yahoo's
+  // chart endpoint is served under a robots.txt of "Disallow: /" and terms
+  // that forbid programmatic access, which Google Play's Device and Network
+  // Abuse policy treats as a Play violation in its own right. The automatic
+  // fetch covers those listings now, so pointing people at either bought
+  // nothing. Dropped Yahoo or Nasdaq files are still parsed — accepting a
+  // format someone already has is not the same as sending them to get it.
 
   $('fetch-steps').replaceChildren(...steps.map((step) => {
     const item = document.createElement('li');
@@ -2533,7 +2745,7 @@ if (typeof noticeDialog.showModal === 'function') noticeDialog.showModal();
 
 expiryDateInput.value = isoDatePlus(Number(ensembleForm.elements.days.value) || 90);
 setView('simple');
-if (IS_ARTIFACT) renderFetchPanel(null);
+if (!CAN_FETCH_HISTORY) renderFetchPanel(null);
 
 renderPrice();
 renderImplied();

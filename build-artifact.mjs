@@ -20,6 +20,7 @@ const MODULES = [
   { file: 'src/impliedVol.js', global: 'ImpliedVol' },
   { file: 'src/series.js', global: 'Series' },
   { file: 'src/market.js', global: 'Market' },
+  { file: 'src/history.js', global: 'History' },
   { file: 'src/decision.js', global: 'Decision' },
   { file: 'src/attribution.js', global: 'Attribution' },
   { file: 'src/reverse.js', global: 'Reverse' },
@@ -37,6 +38,8 @@ const BY_PATH = {
   './impliedVol.js': 'ImpliedVol',
   './series.js': 'Series',
   './market.js': 'Market',
+  './history.js': 'History',
+  '../src/history.js': 'History',
   './decision.js': 'Decision',
   '../src/decision.js': 'Decision',
   './attribution.js': 'Attribution',
@@ -56,6 +59,7 @@ function collectExports(source) {
     names.add(name);
   }
   for (const [, name] of source.matchAll(/^export\s+const\s+(\w+)/gm)) names.add(name);
+  for (const [, name] of source.matchAll(/^export\s+class\s+(\w+)/gm)) names.add(name);
   // `export { a, b as c }` and `export { x } from './y.js'`
   for (const [, clause] of source.matchAll(/^export\s*\{([^}]*)\}/gm)) {
     for (const part of clause.split(',')) {
@@ -143,14 +147,20 @@ const page = `<title>FairShare</title>
 ${css}
 </style>
 ${body}
-<script>window.__MARKET_DATA__ = ${marketData};</script>
+<script>window.__MARKET_DATA__ = ${marketData};
+window.__FAIRSHARE_BUILD__ = '__BUILD_MODE__';</script>
 <script type="module">
 ${bundle.join('\n\n')}
 </script>
 `;
 
+// Each output declares which build it is, so the app can tell "reference
+// data is baked in" apart from "this page cannot reach the network" —
+// true together only for the artifact, whose host blocks every request.
+const forMode = (mode) => page.replace("'__BUILD_MODE__'", `'${mode}'`);
+
 await mkdir('dist', { recursive: true });
-await writeFile('dist/option-fair-value.html', page);
+await writeFile('dist/option-fair-value.html', forMode('artifact'));
 console.log(`dist/option-fair-value.html — ${(page.length / 1024).toFixed(1)} KB`);
 
 // --app additionally emits the same bundle as a complete standalone document
@@ -161,7 +171,8 @@ if (process.argv.includes('--app')) {
     '%3C/text%3E%3C/svg%3E';
   // The artifact page opens with <title> and inline <style>; everything from
   // the first body element down belongs after </head>.
-  const split = page.indexOf('<header');
+  const appPage = forMode('app');
+  const split = appPage.indexOf('<header');
   const full = `<!doctype html>
 <html lang="en">
 <head>
@@ -169,9 +180,9 @@ if (process.argv.includes('--app')) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="${icon}">
-${page.slice(0, split)}</head>
+${appPage.slice(0, split)}</head>
 <body>
-${page.slice(split)}
+${appPage.slice(split)}
 </body>
 </html>
 `;
@@ -287,8 +298,13 @@ if (process.argv.includes('--pwa')) {
   const { createHash } = await import('node:crypto');
   const { copyFile } = await import('node:fs/promises');
 
-  const version = createHash('sha256').update(page).digest('hex').slice(0, 12);
-  const split = page.indexOf('<header');
+  const pwaPage = forMode('pwa');
+  const workerSource = await readFile('web/pwa/sw.js', 'utf8');
+  // Hash the worker alongside the page: a fix to the worker alone must still
+  // land in a fresh cache rather than inheriting the previous build's.
+  const version = createHash('sha256')
+    .update(pwaPage).update(workerSource).digest('hex').slice(0, 12);
+  const split = pwaPage.indexOf('<header');
   const pwaHead = `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
@@ -308,9 +324,9 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 <html lang="en">
 <head>
 ${pwaHead}
-${page.slice(0, split)}</head>
+${pwaPage.slice(0, split)}</head>
 <body>
-${page.slice(split)}
+${pwaPage.slice(split)}
 ${registration}
 </body>
 </html>
@@ -318,8 +334,7 @@ ${registration}
 
   await mkdir('dist/pwa', { recursive: true });
   await writeFile('dist/pwa/index.html', pwaDoc);
-  const worker = await readFile('web/pwa/sw.js', 'utf8');
-  await writeFile('dist/pwa/sw.js', worker.replace('__CACHE_VERSION__', version));
+  await writeFile('dist/pwa/sw.js', workerSource.replace('__CACHE_VERSION__', version));
   for (const asset of ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png']) {
     await copyFile(`web/pwa/${asset}`, `dist/pwa/${asset}`);
   }

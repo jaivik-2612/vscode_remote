@@ -758,6 +758,86 @@ select:focus { outline: none; border-color: var(--accent); }
 
 /* ============================================================= dataflow */
 
+/* The key panel sits above the manual panel and borrows its recessed well,
+   but takes the accent border so it reads as an action rather than a note. */
+.key-panel {
+  margin-top: 11px;
+  padding: 11px 12px;
+  background: var(--well);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+
+.key-title {
+  margin: 0 0 6px;
+  font: 600 11px/1.4 var(--mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.key-note {
+  margin: 0 0 9px;
+  font: 400 12px/1.55 var(--body);
+  color: var(--ink-muted);
+}
+
+.key-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.key-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: 500 11.5px/1.4 var(--mono);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+
+.key-row input:focus { outline: none; border-color: var(--accent); }
+
+.key-save {
+  flex: 0 0 auto;
+  border: 1px solid var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent);
+  font: 700 10.5px/1 var(--mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  border-radius: 6px;
+  padding: 7px 15px;
+  cursor: pointer;
+}
+
+.key-save:hover { background: var(--accent); color: var(--surface); }
+
+.key-stored {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  margin: 9px 0 0;
+  font: 400 11.5px/1.5 var(--body);
+  color: var(--ink-muted);
+}
+
+.key-forget {
+  border: none;
+  background: none;
+  padding: 0;
+  font: 600 11px/1.5 var(--body);
+  color: var(--ink-muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.key-forget:hover { color: var(--negative); }
+
 .fetch-panel {
   margin-top: 11px;
   padding: 11px 12px;

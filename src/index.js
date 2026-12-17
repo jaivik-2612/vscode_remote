@@ -14,6 +14,7 @@ export * as binomial from './binomial.js';
 export * as series from './series.js';
 export * as monteCarlo from './monteCarlo.js';
 export * as market from './market.js';
+export * as history from './history.js';
 export * as decision from './decision.js';
 export * as attribution from './attribution.js';
 export * as reverse from './reverse.js';

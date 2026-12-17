@@ -57,6 +57,19 @@
         </div>
         <p class="field-note" id="ticker-status">Loading the symbol directory&hellip;</p>
         <p class="field-note" id="manual-rate-note" hidden></p>
+        <div class="key-panel" id="key-panel" hidden>
+          <p class="key-title" id="key-title"></p>
+          <p class="key-note" id="key-note"></p>
+          <div class="key-row">
+            <input id="api-key" type="password" autocomplete="off" spellcheck="false"
+              placeholder="Paste your key&hellip;" aria-label="Alpha Vantage API key">
+            <button type="button" class="key-save" id="key-save">Save</button>
+          </div>
+          <p class="key-stored" id="key-stored" hidden>
+            <span id="key-stored-text"></span>
+            <button type="button" class="key-forget" id="key-forget">Remove</button>
+          </p>
+        </div>
         <div class="fetch-panel" id="fetch-panel" hidden>
           <p class="fetch-title" id="fetch-title"></p>
           <ol class="fetch-steps" id="fetch-steps"></ol>
