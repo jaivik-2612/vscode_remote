@@ -8,7 +8,17 @@
 # and the SHA-256 of its signing certificate (the Lawnchair team's, the
 # same for both). An APK whose digest or signer differs is never installed.
 #
+# F-Droid's client (GPL-3.0), the first of the three stores (UI4), from
+# F-Droid's main repository (f-droid.org/repo, its signed index-v2), pinned
+# on 17 Dec 2026 with F-Droid's own signing certificate (the same one the
+# app lab pins, ci/applab.py FDROID_SIGNER). It goes in as an ordinary
+# system app, never a privileged one: it installs nothing while Welcome's
+# no_install_unknown_sources_globally holds, that is, only with
+# Administration (L4). Aptoide and TapTap are proprietary and never put in
+# the module; they come from their publishers.
+#
 # One APK per line: PACKAGE<TAB>VERSION<TAB>URL<TAB>SHA256<TAB>SIGNER_SHA256
 
 app.lawnchair.lawnicons	2.19.0 (27)	https://apt.izzysoft.de/fdroid/repo/app.lawnchair.lawnicons_27.apk	5ed67a0338c207bd0f8c44392dedbae8d0449fef5c8d773a202451d42bbd8cdd	747c3645b357258b2e23e851e53c96747fe0add007e5ba2cd97e8c85572e4dc5
 app.lawnchair	15 Beta 3 (1500020300)	https://apt.izzysoft.de/fdroid/repo/app.lawnchair_1500020300.apk	d4200d0985169fd79ba1bd225d653f2a2fe7b50aa07cb0d05ca64c7623f86059	747c3645b357258b2e23e851e53c96747fe0add007e5ba2cd97e8c85572e4dc5
+org.fdroid.fdroid	2.0.3 (2000053)	https://f-droid.org/repo/org.fdroid.fdroid_2000053.apk	dac55a0d17b1edf7e7286b48cfbd70c7c52fbb32a00af062c68830a437c47959	43238d512c1e5eb2d6569f4a3afbf5523418b82e0a3ed1552770abb9a9c9ccab

@@ -20,8 +20,9 @@
 #   --helper DIR        prebuilt DIR/<abi>/antumbra-run; by default it is
 #                       built here from helper/antumbra-run.c with the NDK
 #   --launcher DIR      optional: ui/fetch-launcher.sh --out DIR, the
-#                       verified Lawnchair and Lawnicons APKs (UI4), put in
-#                       as system apps (system/product/app); left out with
+#                       verified Lawnchair, Lawnicons and F-Droid APKs (UI4),
+#                       put in as system apps (system/product/app, never
+#                       priv-app); left out with
 #                       --emulator, where nothing mounts system/
 #
 # Options:
@@ -129,7 +130,7 @@ fi
 [ -z "$STAGE_KEEP" ] || [ ! -e "$STAGE_KEEP" ] || die "--stage $STAGE_KEEP exists already"
 # The launcher's APKs, by the package names ui/launcher.txt pins (checked
 # there, by SHA-256 and signer, when they were fetched).
-LAUNCHER_APPS='app.lawnchair:Lawnchair app.lawnchair.lawnicons:Lawnicons'
+LAUNCHER_APPS='app.lawnchair:Lawnchair app.lawnchair.lawnicons:Lawnicons org.fdroid.fdroid:F-Droid'
 if [ -n "$LAUNCHER_DIR" ] && [ "$EMULATOR" = 0 ] && [ -z "$FROM_ZIP" ]; then
 	for _l in $LAUNCHER_APPS; do
 		[ -f "$LAUNCHER_DIR/${_l%%:*}.apk" ] || die "no $LAUNCHER_DIR/${_l%%:*}.apk (ui/fetch-launcher.sh --out $LAUNCHER_DIR)"
@@ -317,13 +318,18 @@ if [ -n "$LAUNCHER_DIR" ] && [ "$EMULATOR" = 0 ]; then
 		mkdir -p "$STAGE/system/product/app/${_l#*:}"
 		cp "$LAUNCHER_DIR/${_l%%:*}.apk" "$STAGE/system/product/app/${_l#*:}/${_l#*:}.apk"
 	done
-	say "launcher: system/product/app/Lawnchair and Lawnicons"
+	say "launcher: system/product/app/Lawnchair, Lawnicons and F-Droid"
 	LAUNCHER_NOTICE="
 The launcher (UI4), unchanged APKs pinned in ui/launcher.txt by SHA-256 and
 signer, from the IzzyOnDroid repository; their source is at
 https://github.com/LawnchairLauncher:
   system/product/app/Lawnchair  Lawnchair (GPL-3.0)
-  system/product/app/Lawnicons  Lawnicons (Apache-2.0)"
+  system/product/app/Lawnicons  Lawnicons (Apache-2.0)
+
+F-Droid's client (UI4), the unchanged APK pinned in ui/launcher.txt by SHA-256
+and signer, from F-Droid's main repository; its source is at
+https://gitlab.com/fdroid/fdroidclient:
+  system/product/app/F-Droid    F-Droid (GPL-3.0)"
 elif [ -n "$LAUNCHER_DIR" ]; then
 	say "launcher: left out on the emulator (nothing mounts system/ there)"
 fi

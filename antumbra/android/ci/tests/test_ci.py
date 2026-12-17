@@ -2403,5 +2403,42 @@ class FetchLauncherTest(unittest.TestCase):
             self.assertFalse(os.path.exists(got))
 
 
+class LauncherListTest(unittest.TestCase):
+    """ui/launcher.txt: what the module puts in as system apps."""
+
+    LIST = os.path.join(os.path.dirname(CI), "ui", "launcher.txt")
+    BUILD = os.path.join(os.path.dirname(CI), "module", "build-module.sh")
+
+    def _rows(self):
+        with open(self.LIST) as f:
+            return [ln.rstrip("\n").split("\t") for ln in f if ln.strip() and not ln.startswith("#")]
+
+    def test_rows_are_pinned(self):
+        for row in self._rows():
+            self.assertEqual(len(row), 5, row)
+            pkg, _version, url, sha, signer = row
+            self.assertTrue(url.startswith("https://"), url)
+            self.assertRegex(sha, r"^[0-9a-f]{64}$")
+            self.assertRegex(signer, r"^[0-9a-f]{64}$")
+
+    def test_fdroid_is_fdroids_own(self):
+        import applab
+        rows = {r[0]: r for r in self._rows()}
+        self.assertIn("org.fdroid.fdroid", rows)
+        self.assertEqual(rows["org.fdroid.fdroid"][4], applab.FDROID_SIGNER)
+        self.assertTrue(rows["org.fdroid.fdroid"][2].startswith(applab.FDROID_REPO + "/"))
+
+    def test_no_proprietary_store_in_the_module(self):
+        pkgs = {r[0] for r in self._rows()}
+        self.assertFalse(pkgs & {"cm.aptoide.pt", "com.taptap.global"})
+
+    def test_build_puts_in_every_row_never_privileged(self):
+        with open(self.BUILD) as f:
+            build = f.read()
+        apps = re.search(r"^LAUNCHER_APPS='([^']*)'", build, re.M).group(1).split()
+        self.assertEqual({a.split(":")[0] for a in apps}, {r[0] for r in self._rows()})
+        self.assertNotIn("priv-app", re.sub(r"(?m)^\s*#.*$", "", build))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -465,7 +465,7 @@ jobs:
           if sh antumbra/android/ui/fetch-launcher.sh --out "$RUNNER_TEMP/launcher" \
               --apksigner "$ANDROID_HOME/build-tools/36.0.0/apksigner"; then
             launcher=(--launcher "$RUNNER_TEMP/launcher")
-            launcher_said='Lawnchair and Lawnicons in system/product/app (SHA-256 and signer verified)'
+            launcher_said='Lawnchair, Lawnicons and F-Droid in system/product/app (SHA-256 and signer verified)'
           fi
           sh antumbra/android/module/build-module.sh \
             --tor "$RUNNER_TEMP/tor" --dnsfilter "$RUNNER_TEMP/dns/dnsfilter" \
