@@ -2,7 +2,14 @@ name: Deploy PWA to GitHub Pages
 
 on:
   push:
-    branches: ['**']
+    # Only the default branch. GitHub Pages deployments are gated by the
+    # github-pages environment, which admits the default branch alone, so a
+    # push to any other branch started a deploy job that the environment
+    # rejected before its first step — two seconds, no steps, a red cross on
+    # every feature-branch commit since August. Narrowing the trigger removes
+    # the noise without changing when the site actually publishes: that still
+    # happens when work merges here.
+    branches: [main]
     paths:
       - 'web/**'
       - 'src/**'
