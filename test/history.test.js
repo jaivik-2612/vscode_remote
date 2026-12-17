@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   HistoryError, isoDaysAgo, needsApiKey, fetchTmx, fetchAlphaVantageDaily,
-  resolveAlphaVantageSymbol, fetchHistory, trimToLookback,
+  resolveAlphaVantageSymbol, fetchHistory, trimToLookback, tmxRequestUrl,
   LOOKBACK_CLOSES, LOOKBACK_DAYS,
 } from '../src/history.js';
 import { parseMarketData } from '../src/market.js';
@@ -98,6 +98,36 @@ test('TMX output parses straight through parseMarketData', async () => {
   const parsed = parseMarketData(body);
   assert.equal(parsed.prices.length, 5);
   assert.deepEqual(parsed.prices, [100, 101, 102, 103, 104]);
+});
+
+/**
+ * The CORS rules this depends on, as a test rather than a comment.
+ *
+ * TMX answers a preflight OPTIONS with 204 and no Access-Control-Allow-Origin
+ * — verified against the live endpoint for every combination of origin and
+ * requested headers — so any request that triggers a preflight is dead in a
+ * browser, however good the response to the real call would have been. A
+ * request avoids the preflight only by staying within the "simple request"
+ * rules: GET, and no headers beyond the safelist.
+ */
+test('the TMX request stays a CORS simple request, so no preflight is sent', async () => {
+  const impl = stubFetch({ body: tmxBody() });
+  await fetchTmx('RY', { fetchImpl: impl });
+  const [call] = impl.calls;
+  assert.equal(call.options, undefined,
+    'passing any init at all risks adding a header or method that forces a preflight');
+  assert.match(call.url, /^https:\/\/app-money\.tmx\.com\/graphql\?/);
+});
+
+test('the TMX request carries its whole query in the URL', () => {
+  const url = new URL(tmxRequestUrl('RY', new Date('2026-12-17T00:00:00Z')));
+  assert.equal(url.searchParams.get('operationName'), 'getTimeSeriesData');
+  assert.match(url.searchParams.get('query'), /getTimeSeriesData/);
+  const vars = JSON.parse(url.searchParams.get('variables'));
+  assert.equal(vars.symbol, 'RY');
+  assert.equal(vars.freq, 'day');
+  assert.equal(vars.start, '2024-12-17');
+  assert.equal(vars.end, '2026-12-17');
 });
 
 test('TMX rows arrive newest first and come back chronological', async () => {
