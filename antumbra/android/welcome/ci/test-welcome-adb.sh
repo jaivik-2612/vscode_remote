@@ -1892,6 +1892,18 @@ for start_ in 0 900 99999; do
         bad "choose-location with long flings, the page at $start_: $(cat "$work/err")"
     fi
 done
+# Run 92: a slow scan from the top for every control made the gate walks
+# and the location choice run out of time. Controls the quick search finds
+# take no slow swipe.
+loc_ui
+: >"$work/log"
+if "$script" choose-location --precise $P1 --approximate $P2 2>"$work/err"; then
+    ! grep -Eq '^shell input swipe ([0-9]+ ){4}1000$' "$work/log" &&
+        pass "choose-location: the quick search finds every control, no slow scan" ||
+        bad "choose-location scanned slowly: $(grep -c '^shell input swipe' "$work/log") swipes"
+else
+    bad "choose-location (quick search): $(cat "$work/err")"
+fi
 loc_ui
 if "$script" choose-location --precise org.antumbra.not.offered 2>"$work/err"; then bad "choose-location chose an app not offered"; else
     grep -q "location_app_org.antumbra.not.offered' not found" "$work/err" && pass "choose-location fails for an app not offered" ||
