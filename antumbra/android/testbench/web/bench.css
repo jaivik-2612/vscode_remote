@@ -1,0 +1,14 @@
+/* The Antumbra test bench's page (testbench.sh serves it behind the password). */
+:root { color-scheme: dark; }
+html, body { margin: 0; height: 100%; background: #101214; color: #e8eaed; font: 14px/1.4 system-ui, sans-serif; }
+body { display: flex; flex-direction: column; }
+header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; background: #1c1f23; }
+header strong { margin-right: 4px; }
+#status { color: #9aa0a6; margin-right: auto; }
+form { display: flex; gap: 6px; flex-wrap: wrap; }
+input, button { font: inherit; color: inherit; background: #2a2e33; border: 1px solid #3c4043; border-radius: 6px; padding: 5px 9px; }
+input { min-width: 12em; }
+button { cursor: pointer; }
+button:hover { background: #34383d; }
+#note { margin: 0; padding: 4px 12px; color: #9aa0a6; font-size: 12px; background: #16181b; }
+#screen { flex: 1; min-height: 0; position: relative; overflow: hidden; }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window behind the first frame in the system's dark setting: the
+     dark fallback scheme's surface (ui/Theme.kt). -->
+<resources>
+    <color name="window_background">#FF141218</color>
+</resources>

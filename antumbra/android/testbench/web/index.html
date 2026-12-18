@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Antumbra test bench</title>
+<link rel="stylesheet" href="bench.css">
+<script type="module" src="bench.js"></script>
+</head>
+<body>
+<header>
+  <strong>Antumbra test bench</strong>
+  <span id="status">Connecting</span>
+  <form id="type" autocomplete="off">
+    <input id="text" type="text" placeholder="Type text for the phone" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Text to type on the phone">
+    <button type="submit">Send</button>
+    <button type="button" id="enter">Enter</button>
+    <button type="button" id="backspace">Delete</button>
+  </form>
+  <button type="button" id="reconnect">Reconnect</button>
+</header>
+<p id="note">A virtual phone for testing the project. Never sign in to real accounts or type real passwords or personal details here.</p>
+<main id="screen"></main>
+</body>
+</html>
