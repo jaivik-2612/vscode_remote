@@ -5,6 +5,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
@@ -57,6 +58,9 @@ class Policies(private val context: Context) {
      *   NFC on Android 15 and later);
      * - the restrictions in [UNLESS_ADMIN], which only an Administration
      *   Start lifts, until the next shutdown or boot;
+     * - UI4: the app stores in [STORES] hidden (not in the drawer, not
+     *   started, no background updates), shown again only by an
+     *   Administration Start, as their installs need it anyway;
      * - USB debugging off: DISALLOW_DEBUGGING_FEATURES and the adb settings
      *   reset, in every session (the debug-build test hook aside, [TestHook]);
      * - no automatic time or time zone, and the time zone set to UTC;
@@ -75,6 +79,7 @@ class Policies(private val context: Context) {
         val failures = ArrayList<String>()
         for (key in always()) step(failures, key) { dpm.addUserRestriction(admin, key) }
         for (key in UNLESS_ADMIN) step(failures, key) { dpm.addUserRestriction(admin, key) }
+        step(failures, "stores") { storesHidden(true) }
         step(failures, "location") {
             if (atShutdown) {
                 check(Position.offNow(context)) { "Location is still on" }
@@ -175,6 +180,7 @@ class Policies(private val context: Context) {
         }
         if (choices.admin) {
             for (key in UNLESS_ADMIN) step(failures, key) { dpm.clearUserRestriction(admin, key) }
+            step(failures, "stores") { storesHidden(false) }
         }
         // The session notification (Quick power off, progress).
         step(failures, "notifications") {
@@ -273,6 +279,29 @@ class Policies(private val context: Context) {
         }
     }
 
+    /**
+     * UI4: each store in [STORES] that is on the device hidden or shown.
+     * A store that is not installed is left alone; one whose state does
+     * not follow is a failure (not a protective one: the install
+     * restriction in [UNLESS_ADMIN] still holds).
+     */
+    private fun storesHidden(hidden: Boolean) {
+        val pm = context.packageManager
+        val wrong = STORES.filter { pkg ->
+            val present = try {
+                pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong()))
+                true
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
+            }
+            present && run {
+                dpm.setApplicationHidden(admin, pkg, hidden)
+                dpm.isApplicationHidden(admin, pkg) != hidden
+            }
+        }
+        check(wrong.isEmpty()) { "not ${if (hidden) "hidden" else "shown"}: ${wrong.joinToString()}" }
+    }
+
     private fun airplaneMode(): Boolean =
         Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
 
@@ -337,6 +366,13 @@ class Policies(private val context: Context) {
             // Bluetooth tethering and nearby-device scans; off by default.
             UserManager.DISALLOW_BLUETOOTH,
         )
+
+        /**
+         * UI4: the app stores, hidden before Start and in every session,
+         * shown by Administration: F-Droid's client (a system app in the
+         * module), Aptoide and TapTap (fetched from their publishers).
+         */
+        val STORES = listOf("org.fdroid.fdroid", "cm.aptoide.pt", "com.taptap.global")
 
         /** Wi-Fi off and nothing to join: set before Start, lifted only by a network Start with the add-on. */
         val WIFI_LOCK = listOf(

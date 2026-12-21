@@ -82,6 +82,20 @@ class PoliciesTest {
         assertTrue(policies.indexOf("step(failures, \"location\") {") < policies.indexOf("step(failures, \"apps\") {"))
     }
 
+    /** UI4: the stores are hidden in the baseline and shown only by Administration; never protective. */
+    @Test
+    fun storesOnlyWithAdministration() {
+        assertEquals(listOf("org.fdroid.fdroid", "cm.aptoide.pt", "com.taptap.global"), Policies.STORES)
+        assertFalse("stores" in Policies.PROTECTIVE)
+        val policies = java.io.File("src/main/java/org/antumbra/welcome/Policies.kt").readText()
+        val baseline = policies.substring(policies.indexOf("fun applyBaseline("), policies.indexOf("fun appsAtShutdown("))
+        assertTrue(baseline.contains("step(failures, \"stores\") { storesHidden(true) }"))
+        val start = policies.substring(policies.indexOf("fun applyAtStart("), policies.indexOf("fun lockWifiOff("))
+        val admin = start.substring(start.indexOf("if (choices.admin) {"))
+        assertTrue(admin.substring(0, admin.indexOf("\n        }")).contains("step(failures, \"stores\") { storesHidden(false) }"))
+        assertEquals(1, Regex("storesHidden\\(false\\)").findAll(policies).count())
+    }
+
     /** WEL8: Wi-Fi is unlocked and switched on only for Internet = Wi-Fi, with the add-on. */
     @Test
     fun wifiOnlyForAWifiSession() {
