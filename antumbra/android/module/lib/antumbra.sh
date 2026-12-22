@@ -967,9 +967,13 @@ launcher_prefs() {
 	$TB timeout 20 /system/bin/sh "$MODDIR/lib/lawnchair-prefs.sh" "$LAUNCH_PKG" "$1" 2>&1
 }
 
-# launcher_home USER: the layout provider and the HOME role for that user.
+# launcher_home USER: the layout provider, leave for Lawnchair to place
+# Welcome's Tor widget (UI5: the layout's appwidget, which a launcher may
+# bind only with this grant; without it the layout skips the widget), and
+# the HOME role for that user. Says whether the HOME role took.
 launcher_home() {
 	$TB timeout 10 /system/bin/settings --user "$1" put secure launcher3.layout.provider "$LAUNCH_LAYOUT" >/dev/null 2>&1
+	$TB timeout 10 /system/bin/cmd appwidget grantbind --package "$LAUNCH_PKG" --user "$1" >/dev/null 2>&1 || :
 	$TB timeout 10 /system/bin/cmd role add-role-holder --user "$1" android.app.role.HOME "$LAUNCH_PKG" 0 >/dev/null 2>&1
 }
 
@@ -3785,4 +3789,22 @@ status_write() {
 		sh "$RUN" 2>>"$LOGDIR/module.log" || return 1
 	S_LAST_BODY=$_sw_body
 	S_LAST_WRITE=$_sw_now
+	# UI5: when Tor's part changed, Welcome's Tor widget reads the page
+	# again. In the background, so a slow framework never holds the loop;
+	# the broadcast carries nothing, and fails quietly before the
+	# framework is up or without Welcome.
+	_sw_tor="$S_TOR_RUNNING/$S_TOR_NETWORK/$S_TOR_BOOTSTRAP/$S_TOR_ERROR"
+	if [ "$_sw_tor" != "${S_LAST_TOR-}" ]; then
+		S_LAST_TOR=$_sw_tor
+		tor_widget_poke
+	fi
+}
+
+# tor_widget_poke: ask Welcome's Tor widget (UI5) to read the status page
+# again: an explicit broadcast to its provider, for the user in front.
+TOR_WIDGET=org.antumbra.welcome/.TorWidget
+TOR_WIDGET_ACTION=org.antumbra.welcome.action.TOR_STATUS
+tor_widget_poke() {
+	[ -x /system/bin/am ] || return 0
+	$TB timeout 10 /system/bin/am broadcast --user current -a "$TOR_WIDGET_ACTION" -n "$TOR_WIDGET" >/dev/null 2>&1 &
 }

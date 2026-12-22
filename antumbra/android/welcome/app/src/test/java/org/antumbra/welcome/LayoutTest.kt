@@ -54,4 +54,27 @@ class LayoutTest {
         assertFalse(xml.contains("<appicon"))
         assertTrue(xml.contains("<workspace>\n</workspace>"))
     }
+
+    @Test
+    fun theTorWidgetTakesTheTopRowOfTheFirstScreen() {
+        val xml = LayoutProvider.layoutXml(
+            listOf("com.android.dialer" to "com.android.dialer.main.impl.MainActivity"),
+            "org.antumbra.welcome" to "org.antumbra.welcome.TorWidget",
+            columns = 4,
+        )
+        assertTrue(
+            xml.contains(
+                "<appwidget container=\"desktop\" screen=\"0\" x=\"0\" y=\"0\" spanX=\"4\" spanY=\"1\" " +
+                    "packageName=\"org.antumbra.welcome\" className=\"org.antumbra.welcome.TorWidget\" />",
+            ),
+        )
+        assertEquals(1, Regex("<appwidget ").findAll(xml).count())
+        assertEquals(1, Regex("<appicon ").findAll(xml).count())
+        // Still none of the built-in parser's tags, and no other widget.
+        for (tag in listOf("<resolve", "<favorite", "<folder", "<searchwidget", "<autoinstall")) {
+            assertFalse(tag, xml.contains(tag))
+        }
+        // A grid the launcher misreports stays inside the screen.
+        assertTrue(LayoutProvider.layoutXml(emptyList(), "a" to "b", columns = 40).contains("spanX=\"12\""))
+    }
 }

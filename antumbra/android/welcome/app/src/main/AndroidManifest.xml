@@ -139,6 +139,23 @@
             </intent-filter>
         </receiver>
 
+        <!-- UI5: Tor's state on the home screen. Exported, as every widget
+             provider is, for the launcher's widget host; the module's
+             TOR_STATUS broadcast (explicit, from root) only makes it read the
+             status page again. -->
+        <receiver
+            android:name=".TorWidget"
+            android:exported="true"
+            android:label="@string/widget_tor_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="org.antumbra.welcome.action.TOR_STATUS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tor_widget_info" />
+        </receiver>
+
         <!-- The notification's "Quick power off" action (explicit, from this
              app only). -->
         <receiver
@@ -161,8 +178,8 @@
             android:grantUriPermissions="false"
             tools:ignore="ExportedContentProvider" />
 
-        <!-- Antumbra's first home screen for Lawnchair (UI4): one fixed XML
-             file, read once by the launcher when Settings.Secure
+        <!-- Antumbra's first home screen for Lawnchair (UI4, UI5): the dock
+             and the Tor widget, read once by the launcher when Settings.Secure
              launcher3.layout.provider names this authority. Exported with no
              permission because the launcher is another app; read-only, and
              it holds nothing about the phone or its owner. -->

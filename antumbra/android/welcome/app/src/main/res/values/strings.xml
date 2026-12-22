@@ -327,4 +327,15 @@
     <string name="channel_session">Antumbra session</string>
     <string name="notification_title">Antumbra session</string>
     <string name="notification_text">Tap for Tor\'s progress and the tracker filter.</string>
+
+    <!-- UI5: the Tor widget on the home screen (TorWidget). -->
+    <string name="widget_tor_label">Tor</string>
+    <string name="widget_tor_description">Whether Tor is connected. Tap it for details.</string>
+    <string name="widget_tor_dot" translatable="false">●</string>
+    <string name="widget_tor_connected">Tor connected</string>
+    <string name="widget_tor_connecting">Connecting to Tor: %1$d%%</string>
+    <string name="widget_tor_off">Tor is off: no Internet in this session</string>
+    <string name="widget_tor_problem">Tor cannot connect</string>
+    <string name="widget_tor_unknown">Tor status unknown</string>
+    <string name="widget_tor_detail">Tap for details</string>
 </resources>

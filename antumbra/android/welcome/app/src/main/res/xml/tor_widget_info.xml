@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI5: the Tor widget, a 5 by 1 line across the top of the home screen.
+     Android refreshes it at most every 30 minutes on its own; the module's
+     broadcast and a tap refresh it in between (TorWidget). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_tor_description"
+    android:initialLayout="@layout/tor_widget"
+    android:minWidth="250dp"
+    android:minHeight="40dp"
+    android:previewLayout="@layout/tor_widget"
+    android:resizeMode="horizontal"
+    android:targetCellWidth="5"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

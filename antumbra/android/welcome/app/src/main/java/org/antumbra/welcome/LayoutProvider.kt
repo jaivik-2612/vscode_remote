@@ -39,7 +39,10 @@ class LayoutProvider : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (uri.authority != AUTHORITY || uri.path != "/$PATH") throw FileNotFoundException("Unknown URI: $uri")
         if (mode != "r") throw FileNotFoundException("Read-only: $uri")
-        val bytes = layoutXml(dockApps(requireNotNull(context).packageManager)).toByteArray(Charsets.UTF_8)
+        val ctx = requireNotNull(context)
+        val widget = TorWidget::class.java.name.let { ctx.packageName to it }
+        val columns = uri.getQueryParameter("gridWidth")?.toIntOrNull()?.takeIf { it in 2..12 } ?: DEFAULT_COLUMNS
+        val bytes = layoutXml(dockApps(ctx.packageManager), widget, columns).toByteArray(Charsets.UTF_8)
         val (read, write) = ParcelFileDescriptor.createPipe()
         thread(name = "antumbra-layout") {
             ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(bytes) }
@@ -68,6 +71,9 @@ class LayoutProvider : ContentProvider() {
     companion object {
         const val AUTHORITY = "org.antumbra.welcome.launcher"
         const val PATH = "launcher_layout"
+
+        /** Antumbra's grid (ui/lawnchair-prefs.sh), when the launcher does not say. */
+        const val DEFAULT_COLUMNS = 5
 
         /** The Settings.Secure key Lawnchair reads the authority from. */
         const val SETTING = "launcher3.layout.provider"
@@ -102,12 +108,27 @@ class LayoutProvider : ContentProvider() {
          * rank for the position (AutoInstallsLayout.parseContainerAndScreen);
          * the number -101 is read as the home screen, which in run 82 left
          * the dock empty.
-         * No Google folder, no widget, no web search.
+         * With [widget] (package, provider class), UI5's Tor widget across
+         * the top row of the first home screen, where At a Glance was
+         * (Lawnchair's is off, ui/lawnchair-prefs.sh): an `appwidget` the
+         * launcher binds only if it may (the module grants Lawnchair that,
+         * `appwidget grantbind`); without the grant the launcher skips it
+         * and the dock still comes.
+         * No Google folder, no other widget, no web search.
          */
-        fun layoutXml(apps: List<Pair<String, String>>): String = buildString {
+        fun layoutXml(
+            apps: List<Pair<String, String>>,
+            widget: Pair<String, String>? = null,
+            columns: Int = DEFAULT_COLUMNS,
+        ): String = buildString {
             append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
-            append("<!-- Antumbra's first home screen (UI4): the dock only. -->\n")
+            append("<!-- Antumbra's first home screen (UI4, UI5): the dock and the Tor widget. -->\n")
             append("<workspace>\n")
+            if (widget != null) {
+                append("    <appwidget container=\"desktop\" screen=\"0\" x=\"0\" y=\"0\" ")
+                append("spanX=\"${columns.coerceIn(2, 12)}\" spanY=\"1\" ")
+                append("packageName=\"${xml(widget.first)}\" className=\"${xml(widget.second)}\" />\n")
+            }
             apps.forEachIndexed { i, (pkg, cls) ->
                 append("    <appicon container=\"hotseat\" rank=\"$i\" x=\"$i\" y=\"0\" ")
                 append("packageName=\"${xml(pkg)}\" className=\"${xml(cls)}\" />\n")

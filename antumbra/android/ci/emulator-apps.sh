@@ -387,6 +387,7 @@ launcher_try() {
 		layout_why=" Antumbra's layout named no dock app (see launcher-layout.xml), so Lawnchair used its own;"
 	else
 		layout_why=" Antumbra's layout: $(grep -c '<appicon ' "$LOGS/$SCEN-launcher-layout.xml") dock app(s)"
+		! grep -q '<appwidget ' "$LOGS/$SCEN-launcher-layout.xml" || layout_why="$layout_why and the Tor widget"
 	fi
 	while IFS=$'\t' read -r pkg ver url sha signer <&3; do
 		case $pkg in '' | '#'*) continue ;; esac
@@ -414,6 +415,9 @@ launcher_try() {
 		check launcher warn "Lawnchair not installed:${why:- nothing listed}"
 		return 0
 	fi
+	# The Tor widget in the layout (UI5): Lawnchair may bind it only with
+	# this grant, as the module gives it on the phone (launcher_home).
+	ash 'cmd appwidget grantbind --package app.lawnchair --user 0' >"$LOGS/$SCEN-launcher-widget.txt" 2>&1 || true
 	# Antumbra's first Lawnchair settings (ui/lawnchair-prefs.sh: no dock
 	# search bar, At a Glance or feed page), written before Lawnchair first
 	# starts.

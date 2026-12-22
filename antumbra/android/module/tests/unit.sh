@@ -4653,5 +4653,33 @@ expect "telecom_state17: the same dump without the module's end line is refused"
 expect "telecom_state (Android 16): refuses the Android 17 dump (no Analytics)" 1 \
 	"$(telecom_state <"$FIX17" >/dev/null 2>&1; echo $?)"
 
+# --- UI5: the Tor widget (launcher_home's grant, status_write's poke) ----------------
+# launcher_home's commands are only read here (the real ones need the
+# framework): the grant comes before the HOME role, never fails it.
+# shellcheck disable=SC2016 # literal text of lib/antumbra.sh
+step_check "launcher_home: grants Lawnchair the widget bind, then the HOME role" test -n "$(sed -n '/^launcher_home() {$/,/^}$/p' \
+	"$MODULE/lib/antumbra.sh" | tr '\n' ' ' | grep -F 'cmd appwidget grantbind --package "$LAUNCH_PKG" --user "$1" >/dev/null 2>&1 || :' |
+	grep -F 'cmd role add-role-holder --user "$1" android.app.role.HOME "$LAUNCH_PKG" 0 >/dev/null 2>&1 }')"
+# status_write pokes the widget once per change of Tor's part, not on a
+# write for any other reason.
+POKES=$LOGDIR/pokes
+: >"$POKES"
+tor_widget_poke() { echo poke >>"$POKES"; }
+as_user() { cat >/dev/null; }
+S_VERSION=test S_FW_STATE=armed S_FW_HASH='' S_TOR_SUMMARY='' S_DNS_RUNNING=1
+S_TOR_RUNNING=1 S_TOR_NETWORK=enabled S_TOR_BOOTSTRAP=10 S_TOR_ERROR='' S_LAST_TOR='' S_LAST_BODY='' S_LAST_WRITE=0
+status_write
+status_write
+expect "status_write: the widget poked once for a new Tor state" 1 "$(grep -c poke "$POKES")"
+S_TOR_BOOTSTRAP=100
+status_write
+expect "status_write: poked again when Tor's progress moved" 2 "$(grep -c poke "$POKES")"
+S_FW_STATE=live S_LAST_WRITE=0
+status_write
+expect "status_write: not poked for the firewall's change" 2 "$(grep -c poke "$POKES")"
+S_TOR_ERROR='bridges need lyrebird'
+status_write
+expect "status_write: poked for Tor's complaint" 3 "$(grep -c poke "$POKES")"
+
 echo "  $fails failed"
 [ "$fails" -eq 0 ]

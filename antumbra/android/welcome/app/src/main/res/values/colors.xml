@@ -8,4 +8,13 @@
     <color name="surface">#FF141218</color>
     <color name="primary">#FFCEBDFE</color>
     <color name="window_background">#FFFDF7FF</color>
+    <!-- UI5, the Tor widget: the system's own colours (Material You), and
+         the dot's four states. -->
+    <color name="widget_background">@android:color/system_neutral1_50</color>
+    <color name="widget_text">@android:color/system_neutral1_900</color>
+    <color name="widget_text_secondary">@android:color/system_neutral2_700</color>
+    <color name="widget_tor_connected">#FF2E7D32</color>
+    <color name="widget_tor_connecting">#FFB26A00</color>
+    <color name="widget_tor_problem">#FFB3261E</color>
+    <color name="widget_tor_idle">#FF79747E</color>
 </resources>
