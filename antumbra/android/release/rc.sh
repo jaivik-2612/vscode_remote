@@ -23,6 +23,10 @@
 # RC_VERSION, SOURCE_RUN_NUMBER, SOURCE_SHA, SOURCE_CREATED, REHEARSAL
 # (rehearsal's output, one line), ATTESTATION and ARTIFACT_NAME. Nothing
 # here sees a key; signing is release/sign.sh's.
+#
+# The workflow takes the newest passing Android build (antumbra-android.yml)
+# that already has this file; it runs on a push of this file, module.prop or
+# the workflow, and from the Actions tab once the workflow is on main.
 set -euo pipefail
 export LC_ALL=C TZ=UTC
 
