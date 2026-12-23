@@ -1,0 +1,267 @@
+name: Antumbra release candidate
+
+# REL5: the release candidate for the OnePlus 7T Pro, one folder with what
+# the install needs from Antumbra (release/rc.sh, READ-ME-FIRST.txt):
+#
+#   - The build: the newest successful antumbra-android.yml run on the
+#     branch (as the preview chooses it, release/preview.sh find-build).
+#     Its module zip is downloaded (kept 5 days: an older build gives no
+#     candidate, and the summary says so); Welcome is built here from the
+#     same commit as the "phone" build: the release build marked testOnly,
+#     decision D9. The install script, install.md and stage.json come from
+#     that commit too.
+#   - The version: module.prop's version, which must equal Welcome's
+#     versionName (rc.sh version) and the module zip's name.
+#   - Signing (release/sign.sh), as in the preview: with the secrets,
+#     Welcome and the module's overlay are signed with the app key and
+#     SHA256SUMS with the module key; without them every file is named and
+#     labelled "unsigned preview" and the summary says the candidate waits
+#     on REL3's keys. The secrets are in the environment of one step only.
+#   - The install rehearsal (antumbra-rehearsal.yml) is named in the
+#     summary: its newest successful run, or that none has passed.
+#   - PROVENANCE.txt, GitHub's build attestation (not blocking), artifact
+#     antumbra-rc-<version>-<run number> (90 days).
+#
+# A separate workflow: it never blocks antumbra-android. Nothing here
+# flashes, publishes a release or pushes a tag; the official LineageOS,
+# Magisk, platform-tools and OxygenOS files are the stage's (REL6), never
+# copied here.
+#
+# A newest passing build older than rc.sh gives no candidate and no failure
+# (job pick says so). "Run workflow" is offered only once this file is on
+# the default branch; until then a push that changes it, rc.sh or module.prop starts it.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/tails-mobile-privacy-os-c71ate]
+    paths:
+      - 'antumbra/android/release/rc.sh'
+      - 'antumbra/android/module/module.prop'
+      - '.github/workflows/antumbra-rc.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: antumbra-rc
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ANTUMBRA_BRANCH: claude/tails-mobile-privacy-os-c71ate
+
+jobs:
+  pick:
+    name: the build (newest passing Antumbra Android run)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      id: ${{ steps.build.outputs.id }}
+      number: ${{ steps.build.outputs.number }}
+      sha: ${{ steps.build.outputs.sha }}
+      created: ${{ steps.build.outputs.created }}
+      ready: ${{ steps.ready.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || env.ANTUMBRA_BRANCH }}
+          persist-credentials: false
+
+      - name: The newest successful build of Antumbra Android on the branch
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PREVIEW_BRANCH: ${{ env.ANTUMBRA_BRANCH }}
+        run: |
+          out=$(bash antumbra/android/release/preview.sh find-build) || exit 1
+          printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
+
+      # A build older than the candidate's tooling gives no candidate: not a
+      # failure (a push here runs beside the build of the same commit).
+      - name: Does that build have the candidate's tooling?
+        id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ steps.build.outputs.sha }}
+          NUMBER: ${{ steps.build.outputs.number }}
+        run: |
+          if gh api "repos/$GH_REPO/contents/antumbra/android/release/rc.sh?ref=$SHA" --jq .sha >/dev/null 2>&1; then
+            echo ready=true >> "$GITHUB_OUTPUT"
+          else
+            echo ready=false >> "$GITHUB_OUTPUT"
+            {
+              echo "## Antumbra release candidate: none this time"
+              echo
+              echo "The newest passing build (Antumbra Android run #$NUMBER, commit \`${SHA:0:12}\`) predates the" \
+                "release-candidate tooling. Run this workflow again once a newer commit's build has passed."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::the newest passing build (run #$NUMBER) predates rc.sh: no candidate this time"
+          fi
+
+  rc:
+    name: release candidate (module, Welcome, install files, sums, provenance)
+    needs: pick
+    if: ${{ needs.pick.outputs.ready == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      actions: read        # the source run, its artifacts, the rehearsal
+      contents: read
+      id-token: write      # GitHub's build attestation (Sigstore)
+      attestations: write
+    env:
+      SOURCE_RUN_ID: ${{ needs.pick.outputs.id }}
+      SOURCE_RUN_NUMBER: ${{ needs.pick.outputs.number }}
+      SOURCE_SHA: ${{ needs.pick.outputs.sha }}
+      SOURCE_CREATED: ${{ needs.pick.outputs.created }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || env.ANTUMBRA_BRANCH }}
+          persist-credentials: false
+
+      - name: Directories
+        run: |
+          {
+            echo "RC_OUT=$RUNNER_TEMP/rc"
+            echo "PREVIEW_SHA=$(git rev-parse HEAD)"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/rc" "$RUNNER_TEMP/input"
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: antumbra-android-module-${{ needs.pick.outputs.number }}
+          path: ${{ runner.temp }}/input/module
+          run-id: ${{ needs.pick.outputs.id }}
+          github-token: ${{ github.token }}
+
+      - name: Check out the source commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.pick.outputs.sha }}
+          path: source
+          persist-credentials: false
+
+      - name: The candidate's version
+        id: version
+        run: |
+          rc=source/antumbra/android/release/rc.sh
+          v=$(bash "$rc" version) || exit 1
+          zip=$(ls "$RUNNER_TEMP"/input/module/antumbra-module-*.zip)
+          [ "$(basename "$zip")" = "antumbra-module-$v.zip" ] ||
+            { echo "::error::the module zip is $(basename "$zip"), not antumbra-module-$v.zip"; exit 1; }
+          {
+            echo "RC_VERSION=$v"
+            echo "MODULE_ZIP=$zip"
+          } >> "$GITHUB_ENV"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: SDK platform and build tools
+        run: bash antumbra/android/ci/sdk-install.sh platform build-tools
+
+      - name: Welcome, the phone build (release, testOnly; unsigned here)
+        working-directory: source/antumbra/android/welcome
+        run: |
+          ./gradlew --no-daemon assemblePhone
+          apk=app/build/outputs/apk/phone/app-phone-unsigned.apk
+          [ -f "$apk" ] || { echo "::error::no $apk"; exit 1; }
+          cp "$apk" "$RUNNER_TEMP/input/welcome-phone-unsigned.apk"
+          {
+            echo "WELCOME_SHA=$(git rev-parse HEAD)"
+            echo "GRADLE_DIST=$(sed -n 's/^distributionUrl=//p' gradle/wrapper/gradle-wrapper.properties | sed 's/\\//g')"
+          } >> "$GITHUB_ENV"
+
+      - name: The release tooling's tests and shellcheck
+        run: |
+          shellcheck antumbra/android/release/sign.sh antumbra/android/release/preview.sh antumbra/android/release/rc.sh
+          cd antumbra/android/release/tests
+          python3 -B -m unittest -v test_sign test_preview test_rc
+
+      - name: Provenance
+        env:
+          PREVIEW_SIGNED: >-
+            ${{ secrets.ANTUMBRA_APP_KEYSTORE != '' && secrets.ANTUMBRA_APP_KEYSTORE_PASSWORD != ''
+            && secrets.ANTUMBRA_MODULE_KEY != '' }}
+          PROVENANCE_TITLE: Antumbra ${{ steps.version.outputs.version }} release candidate
+          WELCOME_TASK: assemblePhone
+        run: |
+          echo "PREVIEW_SIGNED=$PREVIEW_SIGNED" >> "$GITHUB_ENV"
+          bash antumbra/android/release/preview.sh provenance "$RC_OUT" "$MODULE_ZIP" \
+            "$RUNNER_TEMP/input/welcome-phone-unsigned.apk"
+          cat "$RC_OUT/PROVENANCE.txt"
+
+      # The only step with the keys. sign.sh writes them to a private
+      # temporary folder, removes them on exit, and never prints them.
+      - name: Sign, or label as an unsigned preview; install files; SHA256SUMS
+        env:
+          ANTUMBRA_APP_KEYSTORE: ${{ secrets.ANTUMBRA_APP_KEYSTORE }}
+          ANTUMBRA_APP_KEYSTORE_PASSWORD: ${{ secrets.ANTUMBRA_APP_KEYSTORE_PASSWORD }}
+          ANTUMBRA_MODULE_KEY: ${{ secrets.ANTUMBRA_MODULE_KEY }}
+        run: |
+          sign=antumbra/android/release/sign.sh
+          bash "$sign" apk "$RUNNER_TEMP/input/welcome-phone-unsigned.apk" "$RC_OUT"
+          bash "$sign" module "$MODULE_ZIP" "$RC_OUT"
+          bash source/antumbra/android/release/rc.sh extras "$RC_OUT" "$RC_VERSION"
+          bash "$sign" sums "$RC_OUT"
+          if [ "$PREVIEW_SIGNED" = true ]; then
+            [ -f "$RC_OUT/SHA256SUMS.sig" ] || { echo "::error::the secrets are set but nothing was signed"; exit 1; }
+          else
+            [ ! -f "$RC_OUT/SHA256SUMS.sig" ] || { echo "::error::signed without the secrets"; exit 1; }
+          fi
+
+      - name: Verify (public keys only)
+        run: |
+          bash antumbra/android/release/sign.sh verify "$RC_OUT" | tee "$RUNNER_TEMP/verify.txt"
+          if [ "$PREVIEW_SIGNED" != true ]; then
+            echo "::warning::unsigned preview, not yet a release candidate: the signing secrets are not set (release/README.md, Signing keys)"
+          fi
+
+      - name: The install rehearsal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RC_BRANCH: ${{ env.ANTUMBRA_BRANCH }}
+        run: |
+          r=$(bash antumbra/android/release/rc.sh rehearsal | tr '\n' ' ')
+          echo "REHEARSAL=$r" >> "$GITHUB_ENV"
+          echo "$r"
+
+      - name: GitHub build attestation (not blocking)
+        id: attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/rc/*
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: antumbra-rc-${{ steps.version.outputs.version }}-${{ github.run_number }}
+          path: ${{ runner.temp }}/rc
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        env:
+          ATTESTATION: ${{ steps.attest.outcome }}
+          ARTIFACT_NAME: antumbra-rc-${{ steps.version.outputs.version }}-${{ github.run_number }}
+        run: |
+          if [ -f "$RUNNER_TEMP/verify.txt" ]; then
+            bash antumbra/android/release/rc.sh summary "$RC_OUT" "$RUNNER_TEMP/verify.txt" >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "${SOURCE_RUN_NUMBER:-}" ] && [ -n "${RC_VERSION:-}" ]; then
+            echo "## Antumbra release candidate: failed before its checks; none this time (see the log)" >> "$GITHUB_STEP_SUMMARY"
+          fi

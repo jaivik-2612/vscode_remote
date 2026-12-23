@@ -16,7 +16,8 @@
 #
 # find-build needs GH_REPO, PREVIEW_BRANCH and gh (GH_TOKEN). provenance
 # reads SOURCE_RUN_ID, SOURCE_RUN_NUMBER, SOURCE_SHA, SOURCE_CREATED,
-# PREVIEW_SIGNED (true or false), WELCOME_SHA and the GITHUB_* variables;
+# PREVIEW_SIGNED (true or false), WELCOME_SHA, PROVENANCE_TITLE and
+# WELCOME_TASK (optional; rc.sh's candidate sets them) and the GITHUB_* variables;
 # summary also reads ATTESTATION (success, failure or skipped) and
 # ARTIFACT_NAME. Nothing here sees a key.
 set -euo pipefail
@@ -87,7 +88,7 @@ cmd_provenance() { # OUT MODULE WELCOME
 	esac
 	mkdir -p "$out"
 	{
-		echo "Antumbra preview: provenance"
+		echo "${PROVENANCE_TITLE:-Antumbra preview}: provenance"
 		echo
 		echo "signing: $mode"
 		echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -100,7 +101,7 @@ cmd_provenance() { # OUT MODULE WELCOME
 		echo "source commit: ${SOURCE_SHA:-}"
 		echo "module zip: artifact antumbra-android-module-${SOURCE_RUN_NUMBER:-} of that run, $(basename "$module")"
 		echo "  sha256 as downloaded: $(sha256sum "$module" | cut -d ' ' -f 1)"
-		echo "Welcome: built in this run from the source commit (assembleRelease, unsigned), $(basename "$welcome")"
+		echo "Welcome: built in this run from the source commit (${WELCOME_TASK:-assembleRelease}, unsigned), $(basename "$welcome")"
 		echo "  sha256 before signing: $(sha256sum "$welcome" | cut -d ' ' -f 1)"
 		[ -z "${WELCOME_SHA:-}" ] || echo "  checked-out commit: $WELCOME_SHA"
 		echo

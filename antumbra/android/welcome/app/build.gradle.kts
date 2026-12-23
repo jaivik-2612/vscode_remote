@@ -39,7 +39,7 @@ android {
         minSdk = 34
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0-dev"
+        versionName = "0.1.0-rc.1"
     }
 
     if (releaseKeystore != null) {
@@ -71,6 +71,16 @@ android {
             if (releaseKeystore != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
+        }
+        // "phone": the release build, minified and signed alike, but marked
+        // testOnly (src/phone/AndroidManifest.xml): the build decision D9 chose
+        // for the phone (removable over adb; the test hook keeps adb). Signed
+        // with the same app key as a release, so the device owner can be
+        // updated. (Gradle refuses build-type names that start with "test".)
+        create("phone") {
+            initWith(getByName("release"))
+            versionNameSuffix = "-testonly"
+            matchingFallbacks += listOf("release")
         }
     }
 

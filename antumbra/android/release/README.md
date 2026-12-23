@@ -9,6 +9,8 @@ This directory holds the release tooling of Antumbra for Android:
   `antumbra-preview.yml` and `preview.sh`.
 - [The install script (REL5)](#the-install-script-rel5): `install-phone.sh`,
   rehearsed by the workflow `antumbra-rehearsal.yml`.
+- [The release candidate (REL5, RC1)](#the-release-candidate-rel5-rc1): the
+  workflow `antumbra-rc.yml` and `rc.sh`.
 
 # The LineageOS check (REL1)
 
@@ -407,4 +409,50 @@ Tests (a fake adb; OpenSSL 3 for the signature cases):
 
 ```sh
 cd antumbra/android/release/tests && python3 -B -m unittest -v test_install_phone
+```
+
+# The release candidate (REL5, RC1)
+
+Antumbra for the OnePlus 7T Pro is official LineageOS 24.0, Magisk, the
+Antumbra module and Welcome as device owner; there is no Antumbra system
+image (that is Stage 2, `../docs/design.md`, section 10). The release
+candidate is one folder with Antumbra's part of the install:
+
+| File | What it is |
+|---|---|
+| `antumbra-module-<version>.zip` | the module, from the newest successful *Antumbra Android* run |
+| `antumbra-welcome-<version>-testonly.apk` | Welcome's `phone` build: the release build (minified, signed with the app key) marked testOnly, decision D9 |
+| `install-phone.sh`, `install.md` | the install, from the same commit |
+| `stage.json` | the other files the install needs, checked by the stage (REL6), never copied here |
+| `READ-ME-FIRST.txt` | what to check first and the command for sections 7 and 8 |
+| `SHA256SUMS`, `SHA256SUMS.sig` | every file, signed with the module key |
+| `PROVENANCE.txt` | commits, runs, inputs' SHA-256 and tool versions |
+
+The workflow *Antumbra release candidate* (`antumbra-rc.yml`) builds it:
+by hand, or on a push that changes `rc.sh`, `module/module.prop` or the
+workflow. The version is `module.prop`'s, which must equal Welcome's
+`versionName` and look like `1.2.3` or `1.2.3-rc.4` (`rc.sh version`); the
+module zip must carry it too. Signing is `sign.sh`'s, as in the preview:
+without the secrets every file is labelled "unsigned preview" and the
+summary says that it is **not yet a release candidate** (Welcome cannot be
+installed unsigned). The summary names the newest passing install
+rehearsal. Artifact `antumbra-rc-<version>-<run number>`, kept 90 days.
+Nothing here flashes, tags or publishes a GitHub release (decision D6).
+
+The install script reads the module key from the person's own checkout
+(`ANTUMBRA_PUBLIC_KEYS=<checkout>/antumbra/android/release/keys/public`),
+never from the folder it checks, so a removed `SHA256SUMS.sig` is refused
+once the key is committed.
+
+Welcome's `phone` build on its own:
+
+```sh
+cd antumbra/android/welcome && ./gradlew assemblePhone
+# app/build/outputs/apk/phone/app-phone-unsigned.apk, versionName <version>-testonly
+```
+
+Tests:
+
+```sh
+cd antumbra/android/release/tests && python3 -B -m unittest -v test_rc
 ```
