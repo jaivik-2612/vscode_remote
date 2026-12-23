@@ -2439,6 +2439,25 @@ class LauncherListTest(unittest.TestCase):
         self.assertEqual({a.split(":")[0] for a in apps}, {r[0] for r in self._rows()})
         self.assertNotIn("priv-app", re.sub(r"(?m)^\s*#.*$", "", build))
 
+    def test_the_app_lab_reads_whether_the_tor_widget_is_bound(self):
+        apps = read(os.path.join(CI, "emulator-apps.sh"))
+        fn = apps[apps.index("widget_bound() {"):]
+        fn = fn[:fn.index("\n}\n") + 3]
+        # The grant is the module's (launcher_bind), never `cmd appwidget`.
+        self.assertIn("app_process /system/bin org.antumbra.welcome.BindGrant app.lawnchair 0", apps)
+        self.assertNotIn("grantbind", apps)
+        with tempfile.TemporaryDirectory() as d:
+            def bound(text):
+                f = os.path.join(d, "dump.txt")
+                with open(f, "w") as out:
+                    out.write(text)
+                return subprocess.run(["bash", "-c", fn + 'widget_bound "$1"', "-", f]).returncode == 0
+            cmp = "ComponentInfo{org.antumbra.welcome/org.antumbra.welcome.TorWidget}"
+            self.assertTrue(bound("AppWidgetIds:\n  [0] id=1\n    provider=ProviderId{user:0, app:10123, cmp:%s}\n" % cmp))
+            self.assertTrue(bound("    provider=ProviderId{user:0, cmp:ComponentInfo{org.antumbra.welcome/.TorWidget}}\n"))
+            self.assertFalse(bound("Providers:\n  [0] provider ProviderId{user:0, cmp:%s}\nAppWidgetIds:\n  [0] id=1\n    provider=null\n" % cmp))
+            self.assertFalse(bound(""))
+
 
 if __name__ == "__main__":
     unittest.main()

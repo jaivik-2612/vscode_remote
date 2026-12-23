@@ -4658,8 +4658,13 @@ expect "telecom_state (Android 16): refuses the Android 17 dump (no Analytics)" 
 # framework): the grant comes before the HOME role, never fails it.
 # shellcheck disable=SC2016 # literal text of lib/antumbra.sh
 step_check "launcher_home: grants Lawnchair the widget bind, then the HOME role" test -n "$(sed -n '/^launcher_home() {$/,/^}$/p' \
-	"$MODULE/lib/antumbra.sh" | tr '\n' ' ' | grep -F 'cmd appwidget grantbind --package "$LAUNCH_PKG" --user "$1" >/dev/null 2>&1 || :' |
+	"$MODULE/lib/antumbra.sh" | tr '\n' ' ' | grep -F 'launcher_bind "$1" >/dev/null 2>&1 || :' |
 	grep -F 'cmd role add-role-holder --user "$1" android.app.role.HOME "$LAUNCH_PKG" 0 >/dev/null 2>&1 }')"
+# shellcheck disable=SC2016 # literal text of lib/antumbra.sh
+step_check "launcher_bind: Welcome's BindGrant as root through app_process, nothing else" test -n "$(sed -n '/^launcher_bind() {$/,/^}$/p' \
+	"$MODULE/lib/antumbra.sh" | tr '\n' ' ' | grep -F '/system/bin/pm path "$WELCOME_PKG"' |
+	grep -F 'CLASSPATH=$_lb_apk $TB timeout 10 /system/bin/app_process /system/bin "$BIND_GRANT" "$LAUNCH_PKG" "$1" }')"
+expect "launcher_bind: the class is Welcome's BindGrant" org.antumbra.welcome.BindGrant "$BIND_GRANT"
 # status_write pokes the widget once per change of Tor's part, not on a
 # write for any other reason.
 POKES=$LOGDIR/pokes

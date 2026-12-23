@@ -369,6 +369,14 @@ downloads() {
 LAUNCHER_LIST=${ANTUMBRA_LAUNCHER_LIST:-$CI_DIR/../ui/launcher.txt}
 LAUNCHER_LAYOUT=org.antumbra.welcome.launcher
 LAUNCHER_PREFS=$CI_DIR/../ui/lawnchair-prefs.sh
+
+# widget_bound FILE: 0 when FILE, the output of `dumpsys appwidget`, lists
+# a widget with Welcome's Tor widget as its provider (an allocated widget
+# id that was never bound has provider=null).
+widget_bound() {
+	grep -q 'provider=.*org\.antumbra\.welcome/[A-Za-z.]*TorWidget' "$1"
+}
+
 launcher_try() {
 	local pkg ver url sha signer apk got cert n=0 why='' layout_why=''
 	[ -f "$LAUNCHER_LIST" ] || { check launcher warn "no $LAUNCHER_LIST"; return 0; }
@@ -416,8 +424,11 @@ launcher_try() {
 		return 0
 	fi
 	# The Tor widget in the layout (UI5): Lawnchair may bind it only with
-	# this grant, as the module gives it on the phone (launcher_home).
-	ash 'cmd appwidget grantbind --package app.lawnchair --user 0' >"$LOGS/$SCEN-launcher-widget.txt" 2>&1 || true
+	# this grant, given as the module gives it on the phone (launcher_bind:
+	# as root, by Welcome's BindGrant through app_process).
+	# shellcheck disable=SC2016 # expanded by the emulator's shell
+	ash 'apk=$(pm path org.antumbra.welcome | sed -n "s/^package://p" | head -n 1); [ -n "$apk" ] && CLASSPATH=$apk app_process /system/bin org.antumbra.welcome.BindGrant app.lawnchair 0' \
+		>"$LOGS/$SCEN-launcher-widget.txt" 2>&1 || true
 	# Antumbra's first Lawnchair settings (ui/lawnchair-prefs.sh: no dock
 	# search bar, At a Glance or feed page), written before Lawnchair first
 	# starts.
@@ -435,8 +446,19 @@ launcher_try() {
 	sleep 5
 	# A first-start screen, if any, stays as it is: nothing is pressed.
 	screenshot launcher-home
+	# Whether Lawnchair bound the widget: a bound one is listed under the
+	# app-widget service's widgets with Welcome's provider.
+	local widget_said=''
+	if grep -q '<appwidget ' "$LOGS/$SCEN-launcher-layout.xml" 2>/dev/null; then
+		ash 'dumpsys appwidget' >"$LOGS/$SCEN-launcher-appwidget.txt" 2>&1 || true
+		if widget_bound "$LOGS/$SCEN-launcher-appwidget.txt"; then
+			widget_said=' the Tor widget is bound;'
+		else
+			widget_said=" the Tor widget is not bound ($(head -c 200 "$LOGS/$SCEN-launcher-widget.txt" | tr '\n' ' '));"
+		fi
+	fi
 	if grep -q 'app.lawnchair' "$LOGS/$SCEN-launcher-role.txt"; then
-		check launcher ok "$n APK(s) verified and installed; Lawnchair is the home app${layout_why:+;$layout_why}; ${prefs_said#lawnchair-prefs: }${why:+;$why}"
+		check launcher ok "$n APK(s) verified and installed; Lawnchair is the home app${layout_why:+;$layout_why};$widget_said ${prefs_said#lawnchair-prefs: }${why:+;$why}"
 	else
 		check launcher warn "Lawnchair installed, but the HOME role did not take it (see launcher-role.txt)${why:+;$why}"
 	fi

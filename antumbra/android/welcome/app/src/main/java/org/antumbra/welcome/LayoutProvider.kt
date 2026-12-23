@@ -112,8 +112,8 @@ class LayoutProvider : ContentProvider() {
          * the top row of the first home screen, where At a Glance was
          * (Lawnchair's is off, ui/lawnchair-prefs.sh): an `appwidget` the
          * launcher binds only if it may (the module grants Lawnchair that,
-         * `appwidget grantbind`); without the grant the launcher skips it
-         * and the dock still comes.
+         * as root, through [BindGrant]); without the grant the launcher
+         * shows a set-up card there and the dock still comes.
          * No Google folder, no other widget, no web search.
          */
         fun layoutXml(

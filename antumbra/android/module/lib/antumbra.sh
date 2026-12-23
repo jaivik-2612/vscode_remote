@@ -958,6 +958,7 @@ look_step() {
 # number only.
 LAUNCH_PKG=app.lawnchair
 LAUNCH_LAYOUT=org.antumbra.welcome.launcher
+BIND_GRANT=org.antumbra.welcome.BindGrant
 LAUNCH_DONE=  # the user handled (or found without Lawnchair)
 LAUNCH_NEXT=0 # when to look again (uptime)
 LAUNCH_TURN=  # the turn (NOW) in which a system service was asked
@@ -973,8 +974,21 @@ launcher_prefs() {
 # the HOME role for that user. Says whether the HOME role took.
 launcher_home() {
 	$TB timeout 10 /system/bin/settings --user "$1" put secure launcher3.layout.provider "$LAUNCH_LAYOUT" >/dev/null 2>&1
-	$TB timeout 10 /system/bin/cmd appwidget grantbind --package "$LAUNCH_PKG" --user "$1" >/dev/null 2>&1 || :
+	launcher_bind "$1" >/dev/null 2>&1 || :
 	$TB timeout 10 /system/bin/cmd role add-role-holder --user "$1" android.app.role.HOME "$LAUNCH_PKG" 0 >/dev/null 2>&1
+}
+
+# launcher_bind USER (UI5): lets Lawnchair bind Welcome's Tor widget, the
+# top row of Antumbra's first home screen, so it shows Tor's state, not a
+# set-up card. `cmd appwidget` has no shell command on Android 16 (run 95),
+# so the grant is asked of the app-widget service as root by a class in
+# Welcome's own APK (BindGrant, through app_process). Only that grant:
+# Lawnchair stays an ordinary system app. Returns non-zero when Welcome is
+# not installed or the service refused; the HOME role goes on regardless.
+launcher_bind() {
+	_lb_apk=$($TB timeout 10 /system/bin/pm path "$WELCOME_PKG" 2>/dev/null | sed -n 's/^package://p' | head -n 1)
+	[ -n "$_lb_apk" ] || return 1
+	CLASSPATH=$_lb_apk $TB timeout 10 /system/bin/app_process /system/bin "$BIND_GRANT" "$LAUNCH_PKG" "$1"
 }
 
 # launcher_step NOW: every 5 seconds, the user in the foreground; for a
