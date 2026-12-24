@@ -1223,7 +1223,10 @@ tor_page_level() { echo warn; }
 tor_page() {
 	local end n
 	ASH_TIMEOUT=15 ash "am start -n $PKG/.StatusActivity" >/dev/null 2>&1
-	if ! ui_wait card_tor 30 || ! ui_tap card_tor || ! ui_wait tor_title 20; then
+	# The status screen may still be scrolled down from an earlier step:
+	# ui_wait sees only what is on screen, so wait for its title, go to the
+	# top, and let ui_tap look for the Tor card (run 102 missed it below).
+	if ! ui_wait status_title 30 || ! { ui_top; ui_tap card_tor; } || ! ui_wait tor_title 20; then
 		check tor_page "$(tor_page_level)" "the Tor card did not open the Tor page"
 		screenshot tor-page-failed
 	elif ! { screenshot tor-page; ui_tap tor_circuits_toggle; }; then
