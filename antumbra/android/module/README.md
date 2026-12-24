@@ -1157,6 +1157,49 @@ content call --user 0 --uri content://org.antumbra.welcome.state --method module
   start per app); a file in Welcome's data directory (as for the other
   words).
 
+### The module's word to Welcome: tor's circuits (UI5)
+
+Welcome's Tor page (opened from the status screen's Tor card) has View
+circuits, a read-only list of tor's built circuits. Welcome cannot ask tor
+itself: the control socket belongs to tor's uid. So `circ_step`, in
+`service.sh`'s loop after `refresh_tor`, reads `GETINFO circuit-status`
+through `torctl` and tells Welcome the reduced list, as for the other words:
+
+```sh
+content call --user 0 --uri content://org.antumbra.welcome.state --method module_circuits \
+    --extra v:i:1 --extra at:l:1234 \
+    --extra 'list:s:1;12 GENERAL AAAA...(40 hex)~Guard,BBBB...~Middle,CCCC...~Exit'
+# Result: Bundle[{v=1}]
+```
+
+- **What.** `list` is the number of circuits, then `;` and each circuit
+  after the other, separated by `;`: `ID PURPOSE FP~Nick,FP~Nick,...`,
+  guard first; `0` for none (`content` cannot pass an empty value). Only
+  `BUILT` circuits, at most 8 and at most 2000 characters, whole circuits
+  only (`circ_reduce`, an awk pass). Each line of tor's reply is checked
+  whole and dropped unless it is exactly as tor writes it: an ID of 1 to 10
+  digits, a `PURPOSE=` of tor's own set, 1 to 6 hops, each `$`, 40
+  upper-case hex digits, `~` and a nickname of 1 to 19 letters and digits.
+  Times, flags, onion-service states and addresses never leave the pipe,
+  so `list` holds only `[A-Za-z0-9 ~,;_]`. A reply that is not tor's whole
+  answer (an error, a cut connection) tells nothing. `at` is the reading's
+  time since boot, taken before it.
+- **When.** Only while tor runs with its network on and bootstrap at 100,
+  and only while Welcome is the device owner. Read at most every 30 s;
+  told when the list changed, 120 s after the last word while it did not
+  (Welcome counts a word for 180 s), and at once for a Welcome process
+  other than the one that took it (`proc_of`). While Welcome does not take
+  it (one from before UI5 answers "Unknown method"), again every 120 s; the
+  refusal and the recovery are logged once each, never the list.
+- **Privacy.** Which relays this phone uses would help anyone who watches
+  its network, so none of it goes into `status.json` (every app can read
+  the status page), a file, a property or the log. Welcome takes it from
+  uid 0 only, checks it again (`CircuitWord`: exactly `v`, `at` and `list`;
+  one bad part refuses the whole word and clears the one held), keeps it in
+  memory only and shows it on the Tor page alone.
+- **Emergency calls.** Nothing here touches calls, the radio or the
+  firewall: a control-socket read as tor's uid and a `content call`.
+
 ### PH3's NFLOG opt-in (MOD10)
 
 The firewall copies what it refuses (`ANTUMBRA_REJECT`, `ANTUMBRA_SQUAT`)
@@ -2076,6 +2119,11 @@ phone the rest.
   `packages.list` every 30 s and a `toybox pidof` per read; a `content
   call` (a Java start) only when the list changes, which with no app
   privileged is never.
+- tor's circuits (UI5's `module_circuits`) cost, while tor is connected,
+  one control-socket read (`torctl`, as tor's uid) and one `cmd
+  device_policy list-owners` every 30 s, and a `content call` (a Java
+  start) when the circuits change and every 2 minutes otherwise: about 30
+  an hour, fewer while tor keeps its circuits.
 - The word on the cell radio (WEL8's `module_cell`) is one more
   `cmd device_policy list-owners` and `content call` (a Java start) at
   each change of the gate, the cell or the radio and every 5 minutes as a

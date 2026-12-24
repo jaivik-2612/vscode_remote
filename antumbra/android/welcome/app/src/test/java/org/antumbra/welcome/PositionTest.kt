@@ -523,7 +523,7 @@ class PositionTest {
         // Each screen sets exactly those flags from the rules, and no other way.
         val uses = mapOf(
             "WelcomeActivity.kt" to "snapshotFlow { WindowRules.flags(Position.ui.state, WelcomeModel.ui.choices, WelcomeModel.screenshotHook) }\n                .collect { window.setFlags(it, WindowRules.MASK) }",
-            "StatusActivity.kt" to "snapshotFlow { WindowRules.flags(Position.ui.state) }\n                .collect { window.setFlags(it, WindowRules.MASK) }",
+            "StatusActivity.kt" to "snapshotFlow { WindowRules.flags(Position.ui.state, torCircuits = torPage && circuitsOpen) }\n                .collect { window.setFlags(it, WindowRules.MASK) }",
         )
         for ((f, use) in uses) {
             val code = SourceScan.code(f)
@@ -1063,5 +1063,25 @@ class PositionTest {
         assertTrue(hold.contains("telecom.isInCall"))
         assertTrue(position.contains("override fun callHold(): Boolean = CallWatch.locationHold(context)"))
         assertTrue(File("src/main/java/org/antumbra/welcome/WelcomeApp.kt").readText().contains("Position.atProcessStart(this)"))
+    }
+
+    /**
+     * UI5: tor's circuits on screen (the Tor page's View circuits open)
+     * name the relays this phone uses, its guard first: secure whatever
+     * the position, and CI's hook does not lift it (CI takes the Tor page's
+     * screenshot before it opens the list).
+     */
+    @Test
+    fun torCircuitsOnScreenAreSecure() {
+        val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        for (s in listOf(PositionState.Idle, PositionState.Looking(0), PositionState.Found(fix, 0))) {
+            assertTrue(s.toString(), WindowRules.secure(s, torCircuits = true))
+            assertTrue(s.toString(), WindowRules.secure(s, screenshotHook = true, torCircuits = true))
+            assertEquals(s.toString(), secure, WindowRules.flags(s, torCircuits = true) and secure)
+        }
+        assertFalse(WindowRules.secure(PositionState.Idle))
+        // The list closes with the page.
+        val code = SourceScan.code("StatusActivity.kt")
+        assertTrue(code.contains("private fun closeTor() {\n        circuitsOpen = false\n        torPage = false\n    }"))
     }
 }

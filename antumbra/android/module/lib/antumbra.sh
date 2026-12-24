@@ -3540,6 +3540,170 @@ priv_tell() {
 	fi
 }
 
+# --- tor's circuits for Welcome's Tor page (UI5) ----------------------------------------
+#
+# Welcome's Tor page shows tor's built circuits (View circuits, read only).
+# Welcome cannot ask tor: the control socket belongs to tor's uid. So while
+# tor is connected (bootstrap 100) and Welcome is the device owner, the
+# module reads 'GETINFO circuit-status' at most every CIRC_EVERY seconds
+# and, when the reduced list changed, every CIRC_REPEAT seconds while it
+# did not (Welcome counts a word for 180 s, and a process started again
+# holds none), and at once for a Welcome process other than the one that
+# took it, calls Welcome's provider as root, as for its other words:
+#   content call --user 0 --uri content://org.antumbra.welcome.state \
+#     --method module_circuits --extra v:i:1 --extra at:l:AT --extra list:s:LIST
+# AT is the reading's time since boot (taken before it). LIST is the
+# number of circuits, then each built one after ";": "ID PURPOSE
+# FP~Nick,FP~Nick,...", guard first ("0" for none: 'content' cannot pass an
+# empty value). Only BUILT circuits, at most CIRC_MAX, at most CIRC_LEN
+# characters in all; each line of tor's reply is checked whole, and one
+# that is not exactly as tor writes it is dropped: an ID of 1 to 10
+# digits, PURPOSE one of tor's (CIRC_PURPOSES), 1 to 6 hops of "$", 40
+# upper-case hex digits, "~" and a nickname of 1 to 19 letters and digits.
+# So LIST holds only [A-Za-z0-9 ~,;_], and Welcome checks it again.
+# Which relays this phone uses would help anyone who watches its network:
+# none of it goes into status.json (every app can read it), a file, a
+# property or the log (the log says only that Welcome did or did not take
+# it); it stays in this shell's memory and the provider's call, whose
+# command line no other app sees (/proc is mounted hidepid=2).
+CIRC_METHOD=module_circuits
+CIRC_EVERY=30
+CIRC_REPEAT=120
+# Seconds between tries while Welcome does not take it (a Welcome from
+# before UI5 answers "Unknown method").
+CIRC_RETRY=120
+CIRC_MAX=8
+CIRC_LEN=2000
+# tor's circuit purposes (control-spec, the CIRC event's PURPOSE).
+CIRC_PURPOSES='GENERAL HS_CLIENT_HSDIR HS_CLIENT_INTRO HS_CLIENT_REND HS_SERVICE_HSDIR HS_SERVICE_INTRO HS_SERVICE_REND TESTING CONTROLLER MEASURE_TIMEOUT HS_VANGUARDS PATH_BIAS_TESTING CIRCUIT_PADDING CONFLUX_LINKED CONFLUX_UNLINKED'
+CIRC_NEXT=0     # uptime of the next reading
+CIRC_TOLD=      # the list Welcome took last (empty: none)
+CIRC_TOLD_AT=   # uptime at which Welcome took it
+CIRC_WELCOME=   # Welcome's process ("PID:START") that took it
+CIRC_BAD=0      # 1 while Welcome does not take it
+CIRC_BAD_AT=0   # uptime of the last refused try
+CIRC_TURN=      # uptime of the last turn that read or told (service.sh checks the ports again then)
+
+# circ_reduce: torctl's whole answer to 'GETINFO circuit-status' (after
+# AUTHENTICATE) on standard input; prints LIST (see above). Returns 1,
+# printing nothing, unless the answer is AUTHENTICATE's "250 OK", then
+# "250+circuit-status=", data lines and "." or one "250-circuit-status="
+# line (empty without circuits), then "250 OK", then at most QUIT's "250
+# closing connection". Lines end in CRLF.
+circ_reduce() {
+	# shellcheck disable=SC2016 # awk's own fields and functions
+	tr -d '\r' | $CELL_AWK -v max="$CIRC_MAX" -v len="$CIRC_LEN" -v purposes="$CIRC_PURPOSES" '
+function hop(h,   fp, nk) {
+	if (substr(h, 1, 1) != "$" || substr(h, 42, 1) != "~") return ""
+	fp = substr(h, 2, 40)
+	nk = substr(h, 43)
+	if (length(fp) != 40 || fp !~ /^[0-9A-F]+$/) return ""
+	if (length(nk) < 1 || length(nk) > 19 || nk !~ /^[A-Za-z0-9]+$/) return ""
+	return fp "~" nk
+}
+function circuit(l,   f, n, i, p, nh, h, out, k, item) {
+	n = split(l, f, " ")
+	if (n < 3 || f[2] != "BUILT") return
+	if (length(f[1]) > 10 || f[1] !~ /^[0-9]+$/ || (f[1] in seen)) return
+	p = ""
+	for (i = 4; i <= n; i++) if (substr(f[i], 1, 8) == "PURPOSE=") p = substr(f[i], 9)
+	if (!(p in known)) return
+	nh = split(f[3], h, ",")
+	if (nh < 1 || nh > 6) return
+	out = ""
+	for (k = 1; k <= nh; k++) {
+		if (hop(h[k]) == "") return
+		out = out (k > 1 ? "," : "") hop(h[k])
+	}
+	seen[f[1]] = 1
+	item = f[1] " " p " " out
+	if (nc < max && tot + 1 + length(item) <= len) {
+		acc = acc ";" item
+		tot += 1 + length(item)
+		nc++
+	}
+}
+BEGIN {
+	st = 0; bad = 0; nc = 0; tot = 1; acc = ""
+	np = split(purposes, pl, " ")
+	for (i = 1; i <= np; i++) known[pl[i]] = 1
+}
+st == 0 && $0 == "250 OK" { st = 1; next }
+st == 1 && $0 == "250+circuit-status=" { st = 2; next }
+st == 1 && substr($0, 1, 19) == "250-circuit-status=" {
+	if (length($0) > 19) circuit(substr($0, 20))
+	st = 3
+	next
+}
+st == 2 && $0 == "." { st = 3; next }
+st == 2 { circuit($0); next }
+st == 3 && $0 == "250 OK" { st = 4; next }
+st == 4 && $0 == "250 closing connection" { next }
+{ bad = 1; exit }
+END {
+	if (bad || st != 4) exit 1
+	print nc acc
+}' 2>/dev/null
+}
+
+# circ_due NOW LIST WELCOME: true if LIST is to be told now (WELCOME:
+# Welcome's process, "PID:START" or "-"). While Welcome does not take it,
+# every CIRC_RETRY seconds; otherwise when it differs from the list
+# Welcome took (the first included), when CIRC_REPEAT seconds passed since
+# (or the clock seems to have gone back), or when Welcome's process is
+# another than the one that took it.
+circ_due() {
+	if [ "$CIRC_BAD" = 1 ]; then
+		[ "$1" -lt "$CIRC_BAD_AT" ] || [ $(($1 - CIRC_BAD_AT)) -ge "$CIRC_RETRY" ]
+		return
+	fi
+	[ "$2" = "$CIRC_TOLD" ] || return 0
+	[ "$3" = "$CIRC_WELCOME" ] || return 0
+	[ -z "$CIRC_TOLD_AT" ] || [ "$1" -lt "$CIRC_TOLD_AT" ] || [ $(($1 - CIRC_TOLD_AT)) -ge "$CIRC_REPEAT" ]
+}
+
+# circ_send EXTRA...: 'content call' to Welcome's provider with the
+# module_circuits method; prints what the tool prints on standard output.
+# Bounded at 10 s.
+circ_send() {
+	$TB timeout 10 /system/bin/content call --user 0 --uri "$WORD_URI" --method "$CIRC_METHOD" "$@" 2>/dev/null
+}
+
+# circ_step NOW: service.sh's turn for the circuits (after refresh_tor):
+# only while tor runs with its network on and bootstrap at 100, at most
+# every CIRC_EVERY seconds, and only while Welcome is the device owner
+# (the authority is then Welcome's): read, reduce, and tell Welcome when
+# circ_due says so. A reply that does not read (tor restarting) tells
+# nothing. The refusal and the recovery are logged once each, never the
+# list. Sets CIRC_TURN to NOW when it read.
+circ_step() {
+	[ "$S_TOR_RUNNING" = 1 ] && [ "$S_TOR_NETWORK" = enabled ] && [ "${S_TOR_BOOTSTRAP:-0}" = 100 ] || return 0
+	[ "$1" -ge "$CIRC_NEXT" ] || [ $((CIRC_NEXT - $1)) -gt "$CIRC_EVERY" ] || return 0
+	CIRC_NEXT=$(($1 + CIRC_EVERY))
+	welcome_is_owner || return 0
+	# shellcheck disable=SC2034 # read by service.sh
+	CIRC_TURN=$1
+	_ci_l=$(printf 'GETINFO circuit-status\r\n' | torctl | circ_reduce) || return 0
+	_ci_w=$(proc_of "$WELCOME_PKG") || _ci_w=-
+	circ_due "$1" "$_ci_l" "$_ci_w" || return 0
+	_ci_o=$(circ_send --extra v:i:1 --extra "at:l:$1" --extra "list:s:$_ci_l")
+	if [ "$_ci_o" = 'Result: Bundle[{v=1}]' ]; then
+		CIRC_TOLD=$_ci_l
+		CIRC_TOLD_AT=$1
+		CIRC_WELCOME=$_ci_w
+		if [ "$CIRC_BAD" = 1 ]; then
+			CIRC_BAD=0
+			log "circuits: Welcome takes the module's word on tor's circuits again"
+		fi
+	else
+		CIRC_BAD_AT=$1
+		if [ "$CIRC_BAD" = 0 ]; then
+			CIRC_BAD=1
+			log "circuits: Welcome did not take the module's word on tor's circuits (an older Welcome?); its Tor page shows none"
+		fi
+	fi
+}
+
 # --- IPv6 off, per interface ----------------------------------------------------------
 
 # ipv6_sweep: switch IPv6 off and router advertisements off on every

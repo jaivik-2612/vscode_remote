@@ -544,6 +544,36 @@ Welcome refuse more). Kept in memory (`LiveList`), never logged, written
 or handed out; Welcome holds none at its start, and the module tells a new
 Welcome process the list again when it is not empty.
 
+### The module's word on tor's circuits (UI5)
+
+A fourth method, the same rules (uid 0 only, checked before the method or
+the extras are looked at): tor's built circuits, which root reads from
+tor's control socket while tor is connected (the module's README, "The
+module's word to Welcome: tor's circuits"), for the Tor page's View
+circuits.
+
+```sh
+content call --user 0 --uri content://org.antumbra.welcome.state --method module_circuits \
+    --extra v:i:1 --extra at:l:1234 --extra 'list:s:1;12 GENERAL <40 hex>~Guard,<40 hex>~Middle,<40 hex>~Exit'
+# Result: Bundle[{v=1}]
+```
+
+| Extra | Type | Values |
+|---|---|---|
+| `v` | int | `1` |
+| `at` | long | the module's reading, in seconds since boot |
+| `list` | string | the number of circuits (0 to 8), then `;` and each circuit, separated by `;`: `ID PURPOSE FP~Nick,...` (an ID of 1 to 10 digits, one of tor's purposes, 1 to 6 hops of 40 upper-case hex digits, `~` and a nickname of 1 to 19 letters and digits), guard first; at most 2000 characters of `[A-Za-z0-9 ~,;_]`; `0` for none |
+
+Exactly these three, with these types; one bad part refuses the whole
+word (`IllegalArgumentException`) and clears the one held: the page then
+says the add-on has not sent circuits. A word counts for 180 s (the module
+repeats it every 2 minutes). Kept in memory (`CircuitWatch`), never
+logged, written or handed out, and shown on the Tor page alone. The page
+itself is display only: the onion (plain while Tor is connected, crossed
+out otherwise), the Tor card's state line, how this session connects
+(directly or through its bridges, chosen on the Welcome screen; a new
+session changes it) and the circuits.
+
 ## The launcher layout (UI4)
 
 `content://org.antumbra.welcome.launcher/launcher_layout` serves Antumbra's

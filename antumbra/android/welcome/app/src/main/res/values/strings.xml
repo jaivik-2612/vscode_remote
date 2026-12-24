@@ -268,6 +268,30 @@
     <string name="tor_no_internet">Tor does not connect: this session has no Internet.</string>
     <string name="tor_no_module_status">The add-on has not reported Tor\'s progress yet.</string>
     <string name="tor_error">The add-on says: %1$s</string>
+    <string name="tor_card_more">Tor details and circuits</string>
+    <string name="nav_back">Back</string>
+    <!-- UI5: the Tor page, opened from the status screen's Tor card. Display only. -->
+    <string name="tor_page_title">Tor</string>
+    <string name="tor_onion_on">Tor connected</string>
+    <string name="tor_onion_off">Tor not connected</string>
+    <string name="tor_page_state">Connection</string>
+    <string name="tor_page_session">This session</string>
+    <string name="tor_page_connects">Connects to Tor</string>
+    <string name="tor_how_directly">Directly</string>
+    <plurals name="tor_how_bridges">
+        <item quantity="one">Through %1$d bridge</item>
+        <item quantity="other">Through %1$d bridges</item>
+    </plurals>
+    <string name="tor_page_change">To change this, end the session and start a new one on the Welcome screen.</string>
+    <string name="tor_circuits_title">Circuits</string>
+    <string name="tor_circuits_view">View circuits</string>
+    <string name="tor_circuits_hide">Hide circuits</string>
+    <string name="tor_circuits_not_connected">Circuits appear once Tor is connected.</string>
+    <string name="tor_circuits_no_word">The add-on has not sent circuits.</string>
+    <string name="tor_circuits_none">No circuits yet.</string>
+    <string name="tor_circuit">Circuit %1$d</string>
+    <string name="tor_circuit_purpose">Circuit %1$d, %2$s</string>
+    <string name="tor_page_display_only">This page only shows Tor\'s state. Nothing here changes Tor.</string>
     <string name="addon_not_answering">The Antumbra add-on is not answering, so Tor\'s progress is unknown.</string>
 
     <string name="card_filter">Tracker filter</string>

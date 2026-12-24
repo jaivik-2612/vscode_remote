@@ -1857,7 +1857,7 @@ step_check "hold: ... then released" did "airplane enable"
 
 # getprop failing for the callback-mode property: held as unknown.
 radio_up
-# shellcheck disable=SC2317 # called by cell_look
+# shellcheck disable=SC2317,SC2329 # called by cell_look
 getprop() { return 127; }
 run_for 12
 step_check "hold: the callback-mode property cannot be read: held (unknown)" said "held: unknown"
@@ -2134,7 +2134,7 @@ last_at() { last_word | sed -n 's/.* at:l:\([0-9]*\) .*/\1/p'; }
 words_since() { tail -n +$(($1 + 1)) "$WORDS"; }
 # The phone process's IMS dump in a Phone-mode session: nothing here (read
 # as unknown); the IMS section below has its own.
-# shellcheck disable=SC2317 # called by ims_step
+# shellcheck disable=SC2317,SC2329 # called by ims_step
 ims_dump() { :; }
 watch_reset
 : >"$WORDS"
@@ -4685,6 +4685,226 @@ expect "status_write: not poked for the firewall's change" 2 "$(grep -c poke "$P
 S_TOR_ERROR='bridges need lyrebird'
 status_write
 expect "status_write: poked for Tor's complaint" 3 "$(grep -c poke "$POKES")"
+
+# --- UI5: tor's circuits for Welcome's Tor page (circ_reduce, circ_due, circ_step) ----------
+FIXC=$HERE/fixtures/tor-circuit-status.txt
+# The host's awk in place of Android's (as for the call log above).
+CELL_AWK='awk'
+CA=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+CB=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+CC=0123456789ABCDEF0123456789ABCDEF01234567
+CE=EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
+CF=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+CIRC_GOOD="3;1 GENERAL $CA~GuardOne,$CB~MiddleTwo,$CC~ExitThree;3 GENERAL $CA~GuardOne;14 HS_CLIENT_REND $CA~GuardOne,$CE~MiddleFour,$CF~RendFive"
+CT=2026-12-24T10:00:00.000000
+# creply LINE...: tor's answer as torctl prints it (CRLF), the LINEs as
+# circuit-status's data.
+creply() {
+	printf '250 OK\r\n250+circuit-status=\r\n'
+	for _cr in "$@"; do printf '%s\r\n' "$_cr"; done
+	printf '.\r\n250 OK\r\n250 closing connection\r\n'
+}
+cred() {
+	_cd=$(circ_reduce)
+	_cd_rc=$?
+	echo "$_cd rc=$_cd_rc"
+}
+expect "circ_reduce: a good reply: only BUILT circuits, IDs, purposes, fingerprints and nicknames" \
+	"$CIRC_GOOD rc=0" "$(cred <"$FIXC")"
+expect "circ_reduce: ... the same without CR" "$CIRC_GOOD rc=0" "$(tr -d '\r' <"$FIXC" | cred)"
+expect "circ_reduce: ... no time, flag, state or onion address left" "" \
+	"$(circ_reduce <"$FIXC" | grep -E 'TIME|FLAGS|HS_STATE|REND_QUERY|example|[$=:.-]')"
+expect "circ_reduce: no circuits (data form)" "0 rc=0" "$(creply | cred)"
+expect "circ_reduce: no circuits (one-line form)" "0 rc=0" "$(printf '250 OK\r\n250-circuit-status=\r\n250 OK\r\n' | cred)"
+# shellcheck disable=SC2016 # tor's "$" before the fingerprint
+expect "circ_reduce: one circuit (one-line form)" "1;7 GENERAL $CA~G rc=0" \
+	"$(printf '250 OK\r\n250-circuit-status=7 BUILT $%s~G PURPOSE=GENERAL\r\n250 OK\r\n' "$CA" | cred)"
+# Every malformed line is dropped; the good one among them stays.
+expect "circ_reduce: malformed lines dropped, the good one kept" "1;9 GENERAL $CA~Good,$CB~Mid rc=0" "$(creply \
+	"10 BUILT \$$(echo "$CA" | tr A a)~Lower PURPOSE=GENERAL" \
+	"11 BUILT \$${CA}A~Long PURPOSE=GENERAL" \
+	"12 BUILT \$${CA%A}~Short PURPOSE=GENERAL" \
+	"13 BUILT \$$CA~NickNameOfTwentyChrs PURPOSE=GENERAL" \
+	"14 BUILT \$$CA~Nick_1 PURPOSE=GENERAL" \
+	"15 BUILT \$$CA~ PURPOSE=GENERAL" \
+	"16 BUILT \$$CA=Named PURPOSE=GENERAL" \
+	"17 BUILT \$$CA PURPOSE=GENERAL" \
+	"18 BUILT $CA~NoDollar PURPOSE=GENERAL" \
+	"19 BUILT \$$CA~G BUILD_FLAGS=NEED_CAPACITY" \
+	"20 BUILT \$$CA~G PURPOSE=general" \
+	"21 BUILT \$$CA~G PURPOSE=SOMETHING_NEW" \
+	"x2 BUILT \$$CA~G PURPOSE=GENERAL" \
+	"12345678901 BUILT \$$CA~G PURPOSE=GENERAL" \
+	"23 BUILT \$$CA~G,\$$CA~G,\$$CA~G,\$$CA~G,\$$CA~G,\$$CA~G,\$$CA~G PURPOSE=GENERAL" \
+	"24 BUILT \$$CA~G,,\$$CA~H PURPOSE=GENERAL" \
+	"25 BUILT \$$CA~G:x PURPOSE=GENERAL" \
+	"26 BUILT \$$CA~G;3 PURPOSE=GENERAL" \
+	"9 BUILT \$$CA~Good,\$$CB~Mid PURPOSE=GENERAL TIME_CREATED=$CT" \
+	"9 BUILT \$$CA~Again PURPOSE=GENERAL" \
+	"27 BUILT" \
+	"..28 BUILT \$$CA~G PURPOSE=GENERAL" \
+	"" | cred)"
+# At most 8 circuits, the first 8 built in tor's reply; others not counted.
+set --
+for i in 1 2 3 4 5 6 7 8 9 10; do
+	set -- "$@" "$((i + 100)) EXTENDED \$$CA~G PURPOSE=GENERAL" "$i BUILT \$$CA~G$i,\$$CB~M,\$$CC~E PURPOSE=GENERAL TIME_CREATED=$CT"
+done
+out=$(creply "$@" | circ_reduce)
+expect "circ_reduce: more than 8 built: the first 8" "8 1 8" \
+	"$(echo "$out" | cut -d';' -f1) $(echo "$out" | cut -d';' -f2 | cut -d' ' -f1) $(echo "$out" | cut -d';' -f9 | cut -d' ' -f1)"
+expect "circ_reduce: ... and no more" "" "$(echo "$out" | cut -d';' -f10)"
+# At most CIRC_LEN characters: 8 circuits of 6 long hops do not fit.
+N19=NicknameNineteen123
+set --
+for i in 1 2 3 4 5 6 7 8; do
+	set -- "$@" "$i BUILT \$$CA~$N19,\$$CA~$N19,\$$CA~$N19,\$$CA~$N19,\$$CA~$N19,\$$CA~$N19 PURPOSE=HS_SERVICE_REND"
+done
+out=$(creply "$@" | circ_reduce)
+expect "circ_reduce: at most 2000 characters, whole circuits only" "yes 5" \
+	"$([ "${#out}" -le 2000 ] && echo yes || echo no) $(echo "$out" | cut -d';' -f1)"
+expect "circ_reduce: only [A-Za-z0-9 ~,;_]" "" "$(printf '%s' "$out$CIRC_GOOD" | tr -d 'A-Za-z0-9 ~,;_')"
+# Anything but tor's whole, good answer: nothing, status 1.
+for r in '' "515 Authentication failed$CR" "250 OK$CR" "250 OK$CR
+552 Unrecognized key \"circuit-status\"$CR" "250 OK$CR
+250+circuit-status=$CR
+1 BUILT \$$CA~G PURPOSE=GENERAL$CR" "250 OK$CR
+250+circuit-status=$CR
+.$CR" "250 OK$CR
+250+circuit-status=$CR
+.$CR
+250 OK$CR
+650 CIRC 1 BUILT$CR" "250 OK$CR
+250-version=0.4.9.14$CR
+250 OK$CR"; do
+	d=$(printf '%s' "$r" | tr -d '\r' | tr '\n' '|' | cut -c1-60)
+	expect "circ_reduce: refuses [$d]" " rc=1" "$(printf '%s\n' "$r" | cred)"
+done
+
+# circ_step and circ_due, turn by turn. Stand-ins: tor's answer (the file
+# FAKE_CIRC; torctl records the commands in TORCTLS), the device owner
+# (FAKE_OWNER), Welcome's process (FAKE_WELCOME_PROC, both as above) and
+# 'content call' (circ_send, which records its arguments in CIRCS and
+# prints FAKE_CIRC_ANSWER).
+CIRCS=$LOGDIR/circs
+FAKE_CIRC=$LOGDIR/circ-reply
+TORCTLS=$LOGDIR/torctls
+torctl() {
+	cat >>"$TORCTLS"
+	cat "$FAKE_CIRC"
+}
+FAKE_CIRC_ANSWER=$OK_ANSWER
+circ_send() {
+	echo "$*" >>"$CIRCS"
+	[ -z "$FAKE_CIRC_ANSWER" ] || printf '%s\n' "$FAKE_CIRC_ANSWER"
+	return 0
+}
+circs_n() { if [ -s "$CIRCS" ]; then grep -c . "$CIRCS"; else echo 0; fi; }
+reads_n() { if [ -s "$TORCTLS" ]; then grep -c 'GETINFO circuit-status' "$TORCTLS"; else echo 0; fi; }
+circ_args() { echo "--extra v:i:1 --extra at:l:$2 --extra list:s:$1"; }
+circ_reset() {
+	CIRC_NEXT=0 CIRC_TOLD='' CIRC_TOLD_AT='' CIRC_WELCOME='' CIRC_BAD=0 CIRC_BAD_AT=0 CIRC_TURN=''
+	S_TOR_RUNNING=1 S_TOR_NETWORK=enabled S_TOR_BOOTSTRAP=100
+	FAKE_OWNER=1 FAKE_CIRC_ANSWER=$OK_ANSWER FAKE_WELCOME_PROC=4321:100
+	cp "$FIXC" "$FAKE_CIRC"
+	: >"$CIRCS"
+	: >"$TORCTLS"
+	: >"$LOGDIR/module.log"
+	NOW=5000
+}
+# cturn [SECONDS]: the clock moves on, and the step takes its turn;
+# crun SECONDS: turns 5 s apart for SECONDS.
+cturn() {
+	NOW=$((NOW + ${1:-5}))
+	circ_step "$NOW"
+}
+crun() {
+	_cn_end=$((NOW + $1))
+	while [ "$_cn_end" -gt "$NOW" ]; do cturn 5; done
+}
+circ_reset
+cturn 0
+expect "circuits: bootstrapped and the owner: read and told at once" "1 1 $(circ_args "$CIRC_GOOD" "$NOW")" \
+	"$(reads_n) $(circs_n) $(tail -n 1 "$CIRCS")"
+expect "circuits: ... the turn noted for the port check" "$NOW" "$CIRC_TURN"
+crun 25
+expect "circuits: not read again within 30 s" 1 "$(reads_n)"
+cturn 5
+expect "circuits: read again after 30 s; unchanged: not told" "2 1" "$(reads_n) $(circs_n)"
+crun 85
+expect "circuits: unchanged: read every 30 s, not told again within 120 s" "4 1" "$(reads_n) $(circs_n)"
+cturn 5
+expect "circuits: ... told again 120 s after the last" "5 2 $(circ_args "$CIRC_GOOD" "$NOW")" \
+	"$(reads_n) $(circs_n) $(tail -n 1 "$CIRCS")"
+creply "1 BUILT \$$CA~GuardOne,\$$CB~MiddleTwo,\$$CC~ExitThree PURPOSE=GENERAL" >"$FAKE_CIRC"
+crun 30
+expect "circuits: changed: told at the next reading" "3 $(circ_args "1;1 GENERAL $CA~GuardOne,$CB~MiddleTwo,$CC~ExitThree" "$NOW")" \
+	"$(circs_n) $(tail -n 1 "$CIRCS")"
+FAKE_WELCOME_PROC=9999:200
+crun 30
+expect "circuits: Welcome's process started again: told again at the next reading" 4 "$(circs_n)"
+crun 30
+expect "circuits: ... once" 4 "$(circs_n)"
+# A reply that does not read (tor restarting) tells nothing.
+printf '250 OK\r\n' >"$FAKE_CIRC"
+crun 150
+expect "circuits: tor's answer unreadable: nothing told, nothing logged" "4 " "$(circs_n) $(cat "$LOGDIR/module.log")"
+# Not the owner: tor not asked, nothing told.
+circ_reset
+FAKE_OWNER=0
+crun 300
+expect "circuits: Welcome not the device owner: tor not asked, nothing told" "0 0" "$(reads_n) $(circs_n)"
+FAKE_OWNER=1
+crun 30
+expect "circuits: ... the owner again: told" 1 "$(circs_n)"
+# Not bootstrapped, tor's network off, tor not running: nothing read or told.
+for s in "1 enabled 99" "1 enabled ''" "1 disabled 100" "0 enabled 100"; do
+	circ_reset
+	eval "set -- $s"
+	S_TOR_RUNNING=$1 S_TOR_NETWORK=$2 S_TOR_BOOTSTRAP=$3
+	crun 300
+	expect "circuits: tor running=$1 network=$2 bootstrap=${3:-none}: nothing read or told" "0 0 x" "$(reads_n) $(circs_n) x$CIRC_TURN"
+done
+S_TOR_RUNNING=1 S_TOR_NETWORK=enabled S_TOR_BOOTSTRAP=100
+cturn 5
+expect "circuits: ... once connected: told" 1 "$(circs_n)"
+# Welcome does not take it: logged once, tried every 120 s, then logged
+# once when it does again.
+circ_reset
+FAKE_CIRC_ANSWER='Result: null'
+cturn 0
+crun 115
+expect "circuits: refused: one try within 120 s" 1 "$(circs_n)"
+cturn 5
+expect "circuits: ... tried again after 120 s" 2 "$(circs_n)"
+expect "circuits: ... the refusal logged once, without the list" "1 0" \
+	"$(grep -c "did not take the module's word on tor's circuits" "$LOGDIR/module.log") $(grep -c -e GuardOne -e AAAA -e GENERAL "$LOGDIR/module.log")"
+FAKE_CIRC_ANSWER=$OK_ANSWER
+crun 120
+expect "circuits: ... taken again: logged once, the list kept" "1 $CIRC_GOOD" \
+	"$(grep -c "takes the module's word on tor's circuits again" "$LOGDIR/module.log") $CIRC_TOLD"
+n=$(circs_n)
+crun 60
+expect "circuits: ... then as before (unchanged: not told within 120 s)" "$n" "$(circs_n)"
+# circ_due alone.
+CIRC_BAD=0 CIRC_TOLD=x CIRC_TOLD_AT=1000 CIRC_WELCOME=1:1
+cdue() { circ_due "$@" && echo due || echo no; }
+expect "circ_due: unchanged, 119 s later" no "$(cdue 1119 x 1:1)"
+expect "circ_due: unchanged, 120 s later" due "$(cdue 1120 x 1:1)"
+expect "circ_due: changed" due "$(cdue 1001 y 1:1)"
+expect "circ_due: another Welcome process" due "$(cdue 1001 x 2:2)"
+expect "circ_due: the clock went back" due "$(cdue 999 x 1:1)"
+CIRC_BAD=1 CIRC_BAD_AT=1000
+expect "circ_due: refused: changed, 119 s later: waits" no "$(cdue 1119 y 1:1)"
+expect "circ_due: refused: 120 s later" due "$(cdue 1120 x 1:1)"
+CIRC_BAD=0
+# Never into status.json, a file, a property or the log.
+step_check "circuits: status_write never names them" \
+	test -z "$(sed -n '/^status_write() {$/,/^}$/p' "$MODULE/lib/antumbra.sh" | grep -i circ)"
+step_check "circuits: circ_step writes no file, sets no property, logs no list" \
+	test -z "$(sed -n '/^circ_step() {$/,/^}$/p' "$MODULE/lib/antumbra.sh" | grep -E '>[^&]|prop_set|setprop|resetprop|log .*[$]_ci_')"
+# shellcheck disable=SC2016 # literal text of service.sh
+step_check "service.sh: circ_step after refresh_tor, before status_write" \
+	test -n "$(sed -n '/refresh_tor "$_ask"/,/^	status_write$/p' "$MODULE/service.sh" | grep -F 'circ_step "$NOW"')"
 
 echo "  $fails failed"
 [ "$fails" -eq 0 ]

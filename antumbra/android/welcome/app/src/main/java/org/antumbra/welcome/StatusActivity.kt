@@ -6,8 +6,10 @@ import android.content.ComponentName
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -34,14 +36,26 @@ import org.antumbra.welcome.ui.AntumbraTheme
 import org.antumbra.welcome.ui.PositionActions
 import org.antumbra.welcome.ui.StatusScreen
 import org.antumbra.welcome.ui.StatusUi
+import org.antumbra.welcome.ui.TorScreen
 
-/** Screen 2, after Start. Also the "Antumbra" entry in the launcher. */
+/**
+ * Screen 2, after Start. Also the "Antumbra" entry in the launcher. Its
+ * Tor card opens the Tor page (UI5) in the same activity; back (the bar's
+ * arrow or the system's) returns to the status screen.
+ */
 class StatusActivity : ComponentActivity() {
     private var check by mutableStateOf<AddOnCheck?>(null)
     private var phone by mutableStateOf(PhoneStatus())
     private var emergency by mutableStateOf(EmergencyUi())
     private var message by mutableStateOf<String?>(null)
     private var messageIsError by mutableStateOf(false)
+
+    /** The module's fresh word on tor's circuits (UI5), for the Tor page; in memory only. */
+    private var circuits by mutableStateOf<CircuitWord?>(null)
+
+    /** The Tor page is on screen (UI5), and its View circuits is open: kept here for the window's flags. */
+    private var torPage by mutableStateOf(false)
+    private var circuitsOpen by mutableStateOf(false)
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,36 +65,58 @@ class StatusActivity : ComponentActivity() {
             val session by Session.state.collectAsState()
             AntumbraTheme {
                 Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
+                    // The Tor card is shown only in a started session.
+                    val showTor = torPage && session.started
+                    BackHandler(enabled = showTor) { closeTor() }
+                    val ui = StatusUi(
+                        session = session,
+                        check = check,
+                        policyFailures = WelcomeModel.policyFailures,
+                        wifiNotOn = WelcomeModel.wifiNotOn,
+                        canPowerOff = QuickPowerOff.canPowerOff(this@StatusActivity),
+                        message = message,
+                        messageIsError = messageIsError,
+                        phone = phone,
+                        emergency = emergency,
+                        position = Position.ui,
+                        // WEL9: a count only; which apps stays in the session.
+                        locationApps = if (session.started) Session.locationApps().size else 0,
+                    )
                     Box(Modifier.semantics { testTagsAsResourceId = true }) {
-                        StatusScreen(
-                            ui = StatusUi(
-                                session = session,
-                                check = check,
-                                policyFailures = WelcomeModel.policyFailures,
-                                wifiNotOn = WelcomeModel.wifiNotOn,
-                                canPowerOff = QuickPowerOff.canPowerOff(this@StatusActivity),
-                                message = message,
-                                messageIsError = messageIsError,
-                                phone = phone,
-                                emergency = emergency,
-                                position = Position.ui,
-                                // WEL9: a count only; which apps stays in the session.
-                                locationApps = if (session.started) Session.locationApps().size else 0,
-                            ),
-                            onOpenWelcome = ::openWelcome,
-                            onWifiSettings = { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
-                            onAddTile = ::addTile,
-                            onPowerOff = {
-                                message = QuickPowerOff.trigger(this@StatusActivity).ifEmpty { null }
-                                messageIsError = true
-                            },
-                            onEmergencyCall = ::emergencyCall,
-                            position = PositionActions(
-                                onShow = { Position.press(this@StatusActivity) },
-                                onStop = { Position.stop(this@StatusActivity) },
-                                onHide = { Position.hide(this@StatusActivity) },
-                            ),
-                        )
+                        if (showTor) {
+                            TorScreen(
+                                ui = ui,
+                                circuits = circuits,
+                                circuitsOpen = circuitsOpen,
+                                onToggleCircuits = { circuitsOpen = !circuitsOpen },
+                                onBack = ::closeTor,
+                                onEmergencyCall = ::emergencyCall,
+                            )
+                        } else {
+                            StatusScreen(
+                                ui = ui,
+                                onOpenWelcome = ::openWelcome,
+                                onWifiSettings = { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
+                                onAddTile = ::addTile,
+                                onPowerOff = {
+                                    message = QuickPowerOff.trigger(this@StatusActivity).ifEmpty { null }
+                                    messageIsError = true
+                                },
+                                onEmergencyCall = ::emergencyCall,
+                                position = PositionActions(
+                                    onShow = { Position.press(this@StatusActivity) },
+                                    onStop = { Position.stop(this@StatusActivity) },
+                                    onHide = { Position.hide(this@StatusActivity) },
+                                ),
+                                // The emergency card leaves the screen with the
+                                // status screen: a search for a position ends, as
+                                // when the activity stops (WEL10).
+                                onOpenTor = {
+                                    Position.leave(this@StatusActivity)
+                                    torPage = true
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -92,6 +128,8 @@ class StatusActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     check = withContext(Dispatchers.IO) { AddOnCheck.run() }
+                    // UI5: the Tor page shows the module's word only while it is fresh.
+                    circuits = CircuitWatch.fresh(SystemClock.elapsedRealtime())
                     val p = withContext(Dispatchers.IO) { CellWatch.status(this@StatusActivity) }
                     phone = p
                     val s = Session.current()
@@ -103,11 +141,11 @@ class StatusActivity : ComponentActivity() {
                 }
             }
         }
-        // No screenshots and no recents thumbnail while a position is on
-        // screen (WEL10); the screen stays on while one is looked for
-        // (WindowRules).
+        // No screenshots and no recents thumbnail while a position (WEL10)
+        // or tor's circuits (UI5) are on screen; the screen stays on while a
+        // position is looked for (WindowRules).
         lifecycleScope.launch {
-            snapshotFlow { WindowRules.flags(Position.ui.state) }
+            snapshotFlow { WindowRules.flags(Position.ui.state, torCircuits = torPage && circuitsOpen) }
                 .collect { window.setFlags(it, WindowRules.MASK) }
         }
     }
@@ -116,6 +154,12 @@ class StatusActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) Position.leave(this)
+    }
+
+    /** Back from the Tor page: View circuits closes with it. */
+    private fun closeTor() {
+        circuitsOpen = false
+        torPage = false
     }
 
     private fun openWelcome() {

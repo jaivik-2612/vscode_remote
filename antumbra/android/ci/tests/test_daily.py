@@ -27,7 +27,7 @@ import daily  # noqa: E402
 
 HAVE_CONVERT = all(shutil.which(t) for t in ("convert", "compare", "identify"))
 SCREEN_IDS = ["welcome-1", "welcome-2-choices", "status-1-started", "status-2-bootstrapped",
-              "status-3-after-tracker-test", "baseline-home"]
+              "status-3-after-tracker-test", "tor-page", "baseline-home"]
 SHA = "500c3697e8f4d88d3abbfe28bb390f9ae879497b"
 
 
@@ -121,7 +121,8 @@ def make_run(root, state="pass", run=8, after_arm=(6811, 10, 2, 1), leaks=0, tor
     if screens:
         os.makedirs(os.path.join(root, "screenshots"), exist_ok=True)
         for name in ("antumbra-welcome-1", "antumbra-welcome-2-choices", "antumbra-status-1-started",
-                     "antumbra-status-2-bootstrapped", "antumbra-status-3-after-tracker-test", "baseline-home"):
+                     "antumbra-status-2-bootstrapped", "antumbra-status-3-after-tracker-test", "antumbra-tor-page",
+                     "baseline-home"):
             png(os.path.join(root, "screenshots", name + ".png"),
                 box=shot_box if name == "antumbra-welcome-2-choices" else None)
     return root
@@ -224,8 +225,8 @@ class DailyTest(unittest.TestCase):
         self.assertEqual(ids, SCREEN_IDS)
         for sid in SCREEN_IDS:
             self.assertIn('id="note-%s"' % sid, page)
-        self.assertEqual(page.count('data-v="right">Looks right'), 6)
-        self.assertEqual(page.count('data-v="off">Looks off'), 6)
+        self.assertEqual(page.count('data-v="right">Looks right'), len(SCREEN_IDS))
+        self.assertEqual(page.count('data-v="off">Looks off'), len(SCREEN_IDS))
         self.assertIn('"screens": ["welcome-1", "welcome-2-choices"', self.script(page))
 
     def test_other_screenshot_follows(self):
@@ -353,8 +354,8 @@ class DailyTest(unittest.TestCase):
     def test_first_time_shown(self):
         prev = make_run(self.path("r7"), run=7, screens=False)
         page = self.build(make_run(self.path("r8")), "--run-number", "8", "--prev", prev)
-        self.assertEqual(page.count('<span class="tag">first time shown</span>'), 6)
-        self.assertEqual(page.count('width="360"'), 6)
+        self.assertEqual(page.count('<span class="tag">first time shown</span>'), len(SCREEN_IDS))
+        self.assertEqual(page.count('width="360"'), len(SCREEN_IDS))
 
     def test_without_imagemagick(self):
         old = os.environ.get("PATH", "")
@@ -363,7 +364,7 @@ class DailyTest(unittest.TestCase):
             page = self.build(make_run(self.path("r")), "--run-number", "8", "--prev", make_run(self.path("p")))
         finally:
             os.environ["PATH"] = old
-        self.assertEqual(page.count("The screenshot could not be embedded."), 6)
+        self.assertEqual(page.count("The screenshot could not be embedded."), len(SCREEN_IDS))
         self.assertEqual(re.findall(r'data-screen="([^"]+)"', page), SCREEN_IDS)
 
     # --- The metrics document ---

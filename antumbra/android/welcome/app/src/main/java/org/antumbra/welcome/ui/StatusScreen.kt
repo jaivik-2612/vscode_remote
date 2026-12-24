@@ -35,6 +35,8 @@ import org.antumbra.welcome.PositionTexts
 import org.antumbra.welcome.PositionUi
 import org.antumbra.welcome.R
 import org.antumbra.welcome.SessionState
+import org.antumbra.welcome.TorLine
+import org.antumbra.welcome.TorTexts
 
 data class StatusUi(
     val session: SessionState,
@@ -66,7 +68,7 @@ data class PositionActions(val onShow: () -> Unit = {}, val onStop: () -> Unit =
  * progress and the tracker filter's counters, both read from
  * http://127.0.0.1:5380/status, the Phone card (SIM, cellular radio, VoLTE)
  * and what the carrier sees now, the session's choices, "Emergency call"
- * and "Power off now".
+ * and "Power off now". The Tor card opens the Tor page ([TorScreen], UI5).
  */
 @Composable
 fun StatusScreen(
@@ -77,6 +79,7 @@ fun StatusScreen(
     onPowerOff: () -> Unit,
     onEmergencyCall: () -> Unit,
     position: PositionActions = PositionActions(),
+    onOpenTor: () -> Unit = {},
     scrollState: ScrollState = rememberScrollState(),
 ) {
     ScreenScaffold(
@@ -91,7 +94,7 @@ fun StatusScreen(
             PowerOff(ui, onPowerOff)
         },
     ) {
-        if (ui.session.started) Started(ui, onWifiSettings, onAddTile, position) else NotStarted(ui, onOpenWelcome)
+        if (ui.session.started) Started(ui, onWifiSettings, onAddTile, position, onOpenTor) else NotStarted(ui, onOpenWelcome)
     }
 }
 
@@ -114,7 +117,7 @@ private fun NotStarted(ui: StatusUi, onOpenWelcome: () -> Unit) {
 }
 
 @Composable
-private fun Started(ui: StatusUi, onWifiSettings: () -> Unit, onAddTile: () -> Unit, position: PositionActions) {
+private fun Started(ui: StatusUi, onWifiSettings: () -> Unit, onAddTile: () -> Unit, position: PositionActions, onOpenTor: () -> Unit) {
     val s = ui.session
     // "Offline" only with no Internet, no Phone and the cellular radio known to be off.
     val header = PhoneTexts.status(s.internet, s.torMode, ui.phone.radio, s.cell, ui.phone.carried)
@@ -141,7 +144,15 @@ private fun Started(ui: StatusUi, onWifiSettings: () -> Unit, onAddTile: () -> U
     }
 
     EmergencyCard(ui.emergency, ui.position, position.onShow, position.onStop, position.onHide)
-    Card(stringResource(R.string.card_tor), "card_tor") { TorPart(ui) }
+    Card(stringResource(R.string.card_tor), "card_tor", onClick = onOpenTor) {
+        TorPart(ui)
+        Text(
+            stringResource(R.string.tor_card_more),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
     Card(stringResource(R.string.card_filter), "card_filter") { FilterPart(ui) }
     SectionTitle(stringResource(R.string.card_phone))
     Box(Modifier.testTag("card_phone")) {
@@ -202,16 +213,20 @@ private fun PowerOff(ui: StatusUi, onPowerOff: () -> Unit) {
     }
 }
 
+/**
+ * The Tor card's state line and progress (the status screen, and the top
+ * of the Tor page, UI5), from [TorTexts.line], and the module's error.
+ */
 @Composable
-private fun TorPart(ui: StatusUi) {
+internal fun TorPart(ui: StatusUi) {
     val module = ui.check?.status?.module
-    val progress = module?.torBootstrap
-    when {
-        ui.session.internet == Internet.NONE -> Body(stringResource(R.string.tor_no_internet), inset = false)
-        ui.check == null -> Body(stringResource(R.string.tor_waiting), inset = false)
-        !ui.check.status.filterAnswered -> Body(stringResource(R.string.addon_not_answering), inset = false)
-        module == null || progress == null -> Body(stringResource(R.string.tor_no_module_status), inset = false)
-        else -> {
+    when (val line = TorTexts.line(ui.session.internet, ui.check)) {
+        TorLine.NoInternet -> Body(stringResource(R.string.tor_no_internet), inset = false)
+        TorLine.Waiting -> Body(stringResource(R.string.tor_waiting), inset = false)
+        TorLine.NotAnswering -> Body(stringResource(R.string.addon_not_answering), inset = false)
+        TorLine.NoModule -> Body(stringResource(R.string.tor_no_module_status), inset = false)
+        is TorLine.Progress -> {
+            val progress = line.percent
             LinearProgressIndicator(
                 progress = { progress / 100f },
                 modifier = Modifier.fillMaxWidth().height(8.dp).testTag("tor_progress"),
@@ -221,9 +236,9 @@ private fun TorPart(ui: StatusUi) {
                 if (progress >= 100) stringResource(R.string.tor_connected) else stringResource(R.string.tor_progress, progress),
                 style = MaterialTheme.typography.bodyLarge,
             )
-            if (progress < 100 && module.torSummary != null) {
+            if (progress < 100 && line.summary != null) {
                 Text(
-                    module.torSummary,
+                    line.summary,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -310,21 +325,24 @@ private fun SessionPart(ui: StatusUi) {
     )
 }
 
+/** A titled card; with [onClick], the whole card opens a page (UI5: the Tor card opens the Tor page). */
 @Composable
-private fun Card(title: String, tag: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Card(title: String, tag: String, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     SectionTitle(title)
-    Surface(
-        shape = GroupShape,
-        color = cardColor(),
-        modifier = Modifier.fillMaxWidth().testTag(tag),
-    ) {
+    val inner: @Composable () -> Unit = {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+    }
+    val modifier = Modifier.fillMaxWidth().testTag(tag)
+    if (onClick == null) {
+        Surface(shape = GroupShape, color = cardColor(), modifier = modifier, content = inner)
+    } else {
+        Surface(onClick = onClick, shape = GroupShape, color = cardColor(), modifier = modifier, content = inner)
     }
 }
 
 /** Body text; [inset] lines it up with the title outside cards. */
 @Composable
-private fun Body(text: String, inset: Boolean = true) {
+internal fun Body(text: String, inset: Boolean = true) {
     Text(
         text,
         style = MaterialTheme.typography.bodyLarge,

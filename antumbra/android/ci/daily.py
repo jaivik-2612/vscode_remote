@@ -101,6 +101,8 @@ SCREENS = (
      "Tor at 100%: the phone can reach the internet, through Tor only."),
     ("status-3-after-tracker-test", "antumbra-status-3-after-tracker-test", "After the tracker test",
      "The tracker filter's counts after the test asked for two tracker names."),
+    ("tor-page", "antumbra-tor-page", "The Tor page",
+     "Opened from the status screen's Tor card: the onion, how the session connects, and View circuits (taken closed: the open list is never captured)."),
     ("baseline-home", "baseline-home", "Plain Android's home screen",
      "The baseline: Android 16 with nothing installed, recorded for comparison."),
 )
@@ -238,6 +240,8 @@ CHECK_WORDS = {
                     "The test could not set the new Wi-Fi address switch in Welcome"),
     "welcome_unsafe": ("The Unsafe Browser switch found off", "The test could not find the Unsafe Browser switch off"),
     "status_screen": ("Status screen shown after Start", "The status screen did not appear after Start"),
+    "tor_page": ("The Tor page opened from the Tor card and showed Tor's circuits",
+                 "The Tor page did not open or showed no circuits"),
     "provider_started": ("Welcome reports the session started", "Welcome does not report the session as started"),
     "provider_mode": ("Tor mode: directly", "Tor mode is not \"directly\""),
     "provider_admin": ("Administration off", "Administration is on"),

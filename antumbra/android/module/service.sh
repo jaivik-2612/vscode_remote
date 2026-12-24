@@ -44,7 +44,9 @@
 #      Material You palette for the user in the foreground, once per user
 #      (lib/antumbra.sh, "The look"); and the launcher (UI4): Lawnchair's
 #      first settings and the home app, once per user, before Lawnchair
-#      first starts for it (lib/antumbra.sh, "The launcher");
+#      first starts for it (lib/antumbra.sh, "The launcher"); and, while
+#      tor is connected, its built circuits to Welcome alone for its Tor
+#      page (UI5, method module_circuits), never into status.json;
 #   7. wait for the Welcome screen's Start (started=1 in its provider, and
 #      Welcome the device owner): offline keeps tor's network off; direct
 #      and bridges set the bridges, if any, and DisableNetwork 0 over tor's
@@ -734,6 +736,17 @@ while :; do
 			start_tor
 			[ "$S_STARTED" = 1 ] && [ "$SES_NET" != failed ] && SES_NET=pending
 		fi
+	fi
+
+	# 8e. UI5: tor's built circuits for Welcome's Tor page, while tor is
+	# connected and Welcome is the device owner: read at most every 30
+	# seconds, told when they changed and every 2 minutes (lib/antumbra.sh,
+	# "tor's circuits"); only to Welcome, never into status.json. A turn
+	# that read them (up to 10 s, and 10 s more to tell) checks the ports
+	# again at once.
+	if [ "$SETTINGS_DONE" = 1 ] && [ "$SHUTDOWN_DONE" = 0 ]; then
+		circ_step "$NOW"
+		[ "$CIRC_TURN" != "$NOW" ] || ports_check
 	fi
 
 	S_NOW_PROBLEM=$P_PORTS

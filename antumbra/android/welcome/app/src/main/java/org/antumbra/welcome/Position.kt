@@ -631,8 +631,8 @@ object PositionFormat {
 object WindowRules {
     const val MASK = WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
 
-    fun secure(position: PositionState, choices: Choices? = null, screenshotHook: Boolean = false): Boolean =
-        position is PositionState.Found ||
+    fun secure(position: PositionState, choices: Choices? = null, screenshotHook: Boolean = false, torCircuits: Boolean = false): Boolean =
+        position is PositionState.Found || torCircuits ||
             (choices != null && (typedBridges(choices) || (showsApps(choices) && !screenshotHook)))
 
     /** WEL9: "On for apps you choose" shows the installed apps on the Welcome screen. */
@@ -651,8 +651,8 @@ object WindowRules {
         c.wireTorMode == TorMode.BRIDGES && c.bridgeSource == BridgeSource.CUSTOM && c.bridgeText.isNotBlank()
 
     /** The window's flags under [MASK]: the status screen passes no [choices] (and no hook). */
-    fun flags(position: PositionState, choices: Choices? = null, screenshotHook: Boolean = false): Int =
-        (if (secure(position, choices, screenshotHook)) WindowManager.LayoutParams.FLAG_SECURE else 0) or
+    fun flags(position: PositionState, choices: Choices? = null, screenshotHook: Boolean = false, torCircuits: Boolean = false): Int =
+        (if (secure(position, choices, screenshotHook, torCircuits)) WindowManager.LayoutParams.FLAG_SECURE else 0) or
             (if (keepOn(position)) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0)
 }
 

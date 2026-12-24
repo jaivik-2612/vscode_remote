@@ -131,7 +131,10 @@
 #   8. Wait for tor to bootstrap (the DNS filter's /status, else tor.log).
 #   9. Tracker test: names on the block list asked of the filter directly
 #      (DNS over TCP to 127.0.0.1:5335 through adb forward) and through
-#      Android's resolver, plus a control name that must resolve.
+#      Android's resolver, plus a control name that must resolve. Then
+#      UI5's Tor page, opened from the status screen's Tor card, with View
+#      circuits open (tor_page, a screenshot; a warning until it has passed
+#      on CI once).
 #  10. Probes with the full rule set, as root and as an app (Welcome's uid,
 #      through run-as): TCP to the emulator host's ports 80, 5000 and 49152
 #      (the capture judges whether a SYN left), to 127.0.0.1:9052, and to
@@ -1206,6 +1209,45 @@ json.dump({"tests": rows}, open(sys.argv[2], "w"), indent=1, sort_keys=True)' "$
 	fetch_status "$SDIR/filter-status.json"
 }
 
+# tor_page: UI5's Tor page, opened from the status screen's Tor card, and
+# a screenshot of it (tor-page) before View circuits is opened: with the
+# list open the window is secure (FLAG_SECURE, WindowRules: the circuits
+# name the relays in use), so a screenshot would be black; the list is
+# then counted from the UI dump, which the flag does not hide. The module
+# reads tor's circuits every 30 s and tells Welcome, so the list is
+# waited for up to 60 s. The check says how many circuits
+# the screen showed; a warning until it has passed on CI once. Bounded
+# (every ui_ call is), and the status screen is put back in front
+# whatever happened.
+tor_page_level() { echo warn; }
+tor_page() {
+	local end n
+	ASH_TIMEOUT=15 ash "am start -n $PKG/.StatusActivity" >/dev/null 2>&1
+	if ! ui_wait card_tor 30 || ! ui_tap card_tor || ! ui_wait tor_title 20; then
+		check tor_page "$(tor_page_level)" "the Tor card did not open the Tor page"
+		screenshot tor-page-failed
+	elif ! { screenshot tor-page; ui_tap tor_circuits_toggle; }; then
+		check tor_page "$(tor_page_level)" "the Tor page has no View circuits"
+	else
+		# The list opens at the end of the page: down there, and look.
+		end=$((SECONDS + 60))
+		while :; do
+			ui_bottom
+			ui_find tor_circuit | grep -q . && break
+			[ $SECONDS -lt $end ] || break
+			sleep 5
+		done
+		n=$(ui_dump | grep -o 'resource-id="tor_circuit"' | grep -c .) || n=0
+		if [ "${n:-0}" -gt 0 ]; then
+			check tor_page ok "$n circuits on screen"
+		else
+			check tor_page "$(tor_page_level)" "no circuit on the Tor page within 60 s of opening it"
+		fi
+	fi
+	ASH_TIMEOUT=15 ash "input keyevent KEYCODE_BACK" >/dev/null 2>&1
+	ui_wait status_title 20 || ASH_TIMEOUT=15 ash "am start -n $PKG/.StatusActivity" >/dev/null 2>&1
+}
+
 # probe WHO HOST PORT [udp]: one connection attempt carrying a token, as
 # root ("root"), as Welcome's uid ("app", through run-as) or as tor's uid
 # ("tor"). Prints nc's output; the capture and the listener judge.
@@ -1446,6 +1488,7 @@ if wait_bootstrap; then
 	screenshot status-2-bootstrapped
 	tracker_test
 	screenshot status-3-after-tracker-test
+	tor_page
 else
 	screenshot status-2-no-bootstrap
 fi

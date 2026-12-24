@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -41,6 +43,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -60,7 +67,9 @@ import org.antumbra.welcome.R
  * scrolls between the bars, so no row lies under the status bar. The
  * [bottomBar] is pinned above the navigation bar and the keyboard on a
  * tonal surface that runs under the navigation bar, as its scrim (Android
- * keeps its own contrast scrim for three-button navigation).
+ * keeps its own contrast scrim for three-button navigation). With
+ * [onBack], a page opened from another one (UI5's Tor page), the bar has
+ * a back arrow too; the system's back does the same.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +78,7 @@ fun ScreenScaffold(
     titleTag: String,
     scrollState: ScrollState,
     bottomBar: @Composable ColumnScope.() -> Unit,
+    onBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -86,6 +96,13 @@ fun ScreenScaffold(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.semantics { heading() }.testTag(titleTag),
                     )
+                },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack, modifier = Modifier.testTag("nav_back")) {
+                            Icon(BackArrow, contentDescription = stringResource(R.string.nav_back))
+                        }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = page, scrolledContainerColor = page),
                 scrollBehavior = scrollBehavior,
@@ -311,4 +328,25 @@ fun ValueLine(label: String, value: String, tag: String? = null, valueColor: Col
             color = if (valueColor == Color.Unspecified) MaterialTheme.colorScheme.onSurface else valueColor,
         )
     }
+}
+
+/**
+ * A back arrow, drawn here: Material's icon set is not one of the app's
+ * libraries. Tinted by Icon with the bar's content colour.
+ */
+val BackArrow: ImageVector by lazy {
+    ImageVector.Builder("back", 24.dp, 24.dp, 24f, 24f).apply {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(19f, 12f)
+            lineTo(5f, 12f)
+            moveTo(11f, 6f)
+            lineTo(5f, 12f)
+            lineTo(11f, 18f)
+        }
+    }.build()
 }
