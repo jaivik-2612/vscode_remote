@@ -93,8 +93,8 @@ cmd_provenance() { # OUT MODULE WELCOME
 		echo "signing: $mode"
 		echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 		echo "repository: ${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}"
-		echo "preview run: ${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-} (#${GITHUB_RUN_NUMBER:-}, attempt ${GITHUB_RUN_ATTEMPT:-}, event ${GITHUB_EVENT_NAME:-})"
-		echo "preview workflow commit (sign.sh, this file): ${PREVIEW_SHA:-${GITHUB_SHA:-}}"
+		echo "run: ${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-} (#${GITHUB_RUN_NUMBER:-}, attempt ${GITHUB_RUN_ATTEMPT:-}, event ${GITHUB_EVENT_NAME:-})"
+		echo "workflow commit (sign.sh, this file): ${PREVIEW_SHA:-${GITHUB_SHA:-}}"
 		echo "workflow: ${GITHUB_WORKFLOW_REF:-}"
 		echo
 		echo "source build: Antumbra Android run #${SOURCE_RUN_NUMBER:-} (${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/${SOURCE_RUN_ID:-}), ${SOURCE_CREATED:-}"

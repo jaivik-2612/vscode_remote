@@ -59,11 +59,19 @@ cmd_extras() { # OUT VERSION
 	local out=${1:?usage: rc.sh extras OUT VERSION} v=${2:?usage: rc.sh extras OUT VERSION}
 	[[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "bad version '$v'"
 	mkdir -p "$out"
+	# The names sign.sh gave the files already in OUT: an unsigned preview's
+	# carry "-unsigned-preview", and READ-ME-FIRST.txt must name what is there.
+	local sfx="" note=""
+	if [ -e "$out/antumbra-module-$v-unsigned-preview.zip" ] || [ -e "$out/antumbra-welcome-$v-testonly-unsigned-preview.apk" ]; then
+		sfx=-unsigned-preview
+		note=$'\n\nUNSIGNED PREVIEW: these files are not signed (UNSIGNED-PREVIEW.txt), their\nnames end in "-unsigned-preview", and Welcome cannot be installed from them.'
+	fi
+	local mod="antumbra-module-$v$sfx.zip" wel="antumbra-welcome-$v-testonly$sfx.apk"
 	install -m 755 "$HERE/install-phone.sh" "$out/install-phone.sh"
 	install -m 644 "$ANDROID/docs/install.md" "$out/install.md"
 	install -m 644 "$HERE/stage.json" "$out/stage.json"
 	cat >"$out/READ-ME-FIRST.txt" <<-EOF
-		Antumbra $v for the OnePlus 7T Pro (hotdog)
+		Antumbra $v for the OnePlus 7T Pro (hotdog)$note
 
 		A release candidate: for testing on a phone you can wipe, not for
 		daily use yet. Antumbra is official LineageOS 24.0 with Magisk, the
@@ -73,8 +81,10 @@ cmd_extras() { # OUT VERSION
 		SHA-256, in stage.json and in the stage run's STAGE.md (REL6).
 
 		Files
-		  antumbra-module-$v.zip             the Magisk module
-		  antumbra-welcome-$v-testonly.apk   Welcome, testOnly (decision D9)
+		  $mod
+		      the Magisk module
+		  $wel
+		      Welcome, testOnly (decision D9)
 		  install-phone.sh                   sections 7 and 8 of install.md
 		  install.md                         the whole install, step by step
 		  stage.json                         the other files the install needs
@@ -96,8 +106,8 @@ cmd_extras() { # OUT VERSION
 		it checks proves nothing, and without a key the script cannot tell a
 		removed SHA256SUMS.sig from an unsigned build):
 		  ANTUMBRA_PUBLIC_KEYS=<checkout>/antumbra/android/release/keys/public \\
-		  ./install-phone.sh --module antumbra-module-$v.zip \\
-		    --welcome antumbra-welcome-$v-testonly.apk --sums SHA256SUMS
+		  ./install-phone.sh --module $mod \\
+		    --welcome $wel --sums SHA256SUMS
 		(add --dry-run first to see every step without touching the phone).
 
 		The install never dials an emergency number and changes no emergency

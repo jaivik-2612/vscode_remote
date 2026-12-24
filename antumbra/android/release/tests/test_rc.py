@@ -111,6 +111,33 @@ class Extras(Tree):
         self.assertNotIn("\t", text)
         self.assertNotIn("@", text)
 
+    def test_an_unsigned_preview_names_its_files(self):
+        # sign.sh has already written the preview's files: READ-ME-FIRST.txt
+        # names those, and says plainly that it is not a release candidate.
+        out = os.path.join(self.tmp, "out")
+        os.makedirs(out)
+        for name in ("antumbra-module-1.2.3-rc.4-unsigned-preview.zip",
+                     "antumbra-welcome-1.2.3-rc.4-testonly-unsigned-preview.apk"):
+            open(os.path.join(out, name), "w").close()
+        r = self.run_rc("extras", out, "1.2.3-rc.4")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(out, "READ-ME-FIRST.txt")) as f:
+            text = f.read()
+        self.assertTrue(text.startswith("Antumbra 1.2.3-rc.4 for the OnePlus 7T Pro (hotdog)\n\nUNSIGNED PREVIEW: "))
+        self.assertIn("--module antumbra-module-1.2.3-rc.4-unsigned-preview.zip \\\n", text)
+        self.assertIn("--welcome antumbra-welcome-1.2.3-rc.4-testonly-unsigned-preview.apk --sums", text)
+        self.assertNotIn("antumbra-module-1.2.3-rc.4.zip", text)
+        self.assertNotIn("\t", text)
+
+    def test_a_signed_candidate_has_no_preview_note(self):
+        out = os.path.join(self.tmp, "out")
+        r = self.run_rc("extras", out, "1.2.3-rc.4")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(out, "READ-ME-FIRST.txt")) as f:
+            text = f.read()
+        self.assertNotIn("UNSIGNED", text.split("Before anything else")[0])
+        self.assertNotIn("unsigned-preview", text)
+
     def test_a_bad_version(self):
         r = self.run_rc("extras", os.path.join(self.tmp, "out"), "1.2.3; rm -rf /")
         self.assertEqual(r.returncode, 1)
