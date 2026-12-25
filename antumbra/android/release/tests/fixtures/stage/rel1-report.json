@@ -1,0 +1,49 @@
+{
+ "schema": 1,
+ "tool": "antumbra lineage-check (REL1)",
+ "checked_at": "2026-12-04T12:08:55Z",
+ "device": "hotdog",
+ "version": "24.0",
+ "mode": "full",
+ "status": "pass",
+ "build": {
+  "version": "24.0",
+  "date": "2026-11-27",
+  "datetime": 1795759793,
+  "type": "nightly",
+  "source": "v2",
+  "zip": {
+   "filename": "lineage-24.0-20261127-nightly-hotdog-signed.zip",
+   "sha256": "5093a3a5bb017a07488e99cdfe01d053d6766ffaf65ff7078bfc7c1e6b79efe7",
+   "size": 3800,
+   "url": "https://mirror.example.org/full/hotdog/20261127/lineage-24.0-20261127-nightly-hotdog-signed.zip"
+  },
+  "files": [
+   {
+    "filename": "lineage-24.0-20261127-nightly-hotdog-signed.zip",
+    "sha256": "5093a3a5bb017a07488e99cdfe01d053d6766ffaf65ff7078bfc7c1e6b79efe7",
+    "size": 3800
+   },
+   {
+    "filename": "boot.img",
+    "sha256": "213e7f0e80506b14fab0602927251ebe6568b63e871d9020353df8ee4cf5c038",
+    "size": 1850
+   },
+   {
+    "filename": "dtbo.img",
+    "sha256": "2cf30f3089318a7180fa00c5fdcf980641e149cbfb6f23cd06f8f640d61d5705",
+    "size": 1850
+   },
+   {
+    "filename": "vbmeta.img",
+    "sha256": "20c23a2ff415e36eaa9e63f8df6a2521daab976e3619dfd7edb880d0eaa32e3b",
+    "size": 1950
+   },
+   {
+    "filename": "build-manifest.xml",
+    "sha256": "e7eea6242eb96ec70318aa649d51efd2592beae7bbee9d7d725663dbd102c95b",
+    "size": 2350
+   }
+  ]
+ }
+}

@@ -1,0 +1,14 @@
+# Private signing material never belongs in the repository (REL3): only
+# public/ is committed. generate-keys.sh refuses to write inside a git
+# working tree; this is a second guard.
+secrets/
+private/
+ANTUMBRA_*
+*.p12
+*.jks
+*.keystore
+*.password
+*.tar
+*.tar.enc
+*.tar.enc.sha256
+*-ed25519.pem

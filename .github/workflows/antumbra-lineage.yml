@@ -1,0 +1,185 @@
+name: Antumbra LineageOS check
+
+# REL1: every week, the newest official LineageOS 24.0 build for the phone
+# (hotdog, the OnePlus 7T Pro), mirrored and checked statically with
+# antumbra/android/release/lineage-check.py (release/README.md):
+#
+#   unit    the script's unit tests (recorded API answers, small OTA zips
+#           built in the test).
+#   check   the download API (v2, v1 cross-checked, the wiki as a second
+#           source); the zip and build-manifest.xml downloaded and checked
+#           against the API's SHA-256; payload.bin rebuilt into the system,
+#           system_ext, product and vendor images, every hash checked, read
+#           without root (debugfs, fsck.erofs): iptables and the -restore
+#           tools, awk, toybox, init.rc, netd.rc, the Tethering APEX, the
+#           build properties the module's installer reads; netd,
+#           Connectivity, NetworkStack, iptables and system/core against
+#           the AOSP tag of the same build manifest. "No 24.0 build yet" is
+#           reported plainly and passes; a checksum, a missing tool or a
+#           malformed API answer fails the job.
+#
+# Artifacts, 90 days (GitHub's longest): antumbra-lineage-<run number>
+# (report.json, summary.md, the system image's file list, build-manifest.xml
+# and SHA256SUMS) on every run; antumbra-lineage-mirror-<run number> (the
+# zip, about 1.2 GB, boot, dtbo, vbmeta, recovery and super_empty images,
+# build-manifest.xml, SHA256SUMS) on the weekly run, or on a manual run
+# with "mirror" set. A mirror counts against the account's Actions storage;
+# if the upload is refused, the job says so and still passes or fails on
+# the checks alone. REL6 re-stages what must outlive 90 days.
+#
+# A separate workflow: it never blocks antumbra-android.yml. A push runs it
+# only when it changes the release directory or this file. Actions are
+# pinned as in antumbra-android.yml; no third-party action.
+
+on:
+  schedule:
+    # Saturdays 03:41 UTC: LineageOS's weekly hotdog builds have been dated
+    # Fridays.
+    - cron: '41 3 * * 6'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'LineageOS version (24.0), or a major version (24)'
+        type: string
+        default: '24.0'
+      download:
+        description: 'Download the zip and check the images (off: metadata only)'
+        type: boolean
+        default: true
+      mirror:
+        description: 'Keep the zip and the images as an artifact (90 days, about 1.5 GB)'
+        type: boolean
+        default: false
+  push:
+    branches: [claude/tails-mobile-privacy-os-c71ate]
+    paths:
+      - 'antumbra/android/release/**'
+      - '.github/workflows/antumbra-lineage.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: antumbra-lineage-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  unit:
+    name: unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install e2fsprogs and erofs-utils
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends e2fsprogs erofs-utils
+
+      - name: Unit tests
+        run: |
+          cd antumbra/android/release/tests
+          python3 -B -m unittest -v test_lineage_check
+
+  check:
+    name: check the newest LineageOS build
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ inputs.version || '24.0' }}
+      DOWNLOAD: ${{ github.event_name != 'workflow_dispatch' || inputs.download }}
+      MIRROR: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mirror && inputs.download) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install e2fsprogs, erofs-utils and zstd
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends e2fsprogs erofs-utils zstd
+          df -h "$RUNNER_TEMP"
+
+      # The script exits 0 (passed, or no build of that version yet), 1 (a
+      # check failed) or 2 (a source unreachable or malformed). Its code is
+      # kept for the last step, so that the report is always uploaded.
+      - name: Check
+        id: check
+        run: |
+          out="$RUNNER_TEMP/lineage"
+          args=(--version "$VERSION" --out "$out" --compare-aosp)
+          if [ "$DOWNLOAD" = true ]; then
+            [ "$MIRROR" != true ] || args+=(--with-images)
+          else
+            args+=(--no-download)
+          fi
+          set +e
+          python3 -I antumbra/android/release/lineage-check.py "${args[@]}"
+          code=$?
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ -f "$out/summary.md" ]; then
+            cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "lineage-check.py wrote no summary (exit $code)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          status=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["status"])' "$out/report.json" 2>/dev/null || echo unknown)
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          case $status in
+          no_build) echo "::warning::LineageOS lists no $VERSION build for hotdog yet" ;;
+          pass) ;;
+          *) echo "::error::LineageOS check: $status (exit $code); see the summary" ;;
+          esac
+          # The report artifact: everything but the large files.
+          mkdir -p "$RUNNER_TEMP/report"
+          for f in report.json summary.md system-files.txt mirror/build-manifest.xml mirror/SHA256SUMS; do
+            [ ! -f "$out/$f" ] || cp "$out/$f" "$RUNNER_TEMP/report/"
+          done
+
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: antumbra-lineage-${{ github.run_number }}
+          path: ${{ runner.temp }}/report
+          retention-days: 90
+          if-no-files-found: error
+          overwrite: true
+
+      # The zip is already compressed: stored as it is (compression-level 0).
+      - uses: actions/upload-artifact@v6
+        id: mirror
+        if: ${{ !cancelled() && env.MIRROR == 'true' && steps.check.outputs.status == 'pass' }}
+        continue-on-error: true
+        with:
+          name: antumbra-lineage-mirror-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/lineage/mirror/*.zip
+            ${{ runner.temp }}/lineage/mirror/*.img
+            ${{ runner.temp }}/lineage/mirror/build-manifest.xml
+            ${{ runner.temp }}/lineage/mirror/SHA256SUMS
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Mirror upload, in the summary
+        if: ${{ !cancelled() && env.MIRROR == 'true' && steps.check.outputs.status == 'pass' }}
+        env:
+          OUTCOME: ${{ steps.mirror.outcome }}
+          ARTIFACT_URL: ${{ steps.mirror.outputs.artifact-url }}
+        run: |
+          if [ "$OUTCOME" = success ]; then
+            echo "Mirror: artifact antumbra-lineage-mirror-${{ github.run_number }} (90 days): $ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::The mirror could not be uploaded (storage quota or size); the checks stand"
+            echo "Mirror: the upload failed ($OUTCOME); the zip's SHA-256 is in the report." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Result
+        if: ${{ !cancelled() }}
+        env:
+          CODE: ${{ steps.check.outputs.code }}
+        run: |
+          [ "$CODE" = 0 ] || { echo "lineage-check.py exited $CODE"; exit 1; }

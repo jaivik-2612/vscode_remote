@@ -1,0 +1,161 @@
+{
+ "schema": 1,
+ "lineage": {
+  "group": "LineageOS",
+  "device": "hotdog",
+  "version": "24.0",
+  "files": [
+   "zip",
+   "boot.img",
+   "dtbo.img",
+   "vbmeta.img",
+   "recovery.img",
+   "build-manifest.xml"
+  ],
+  "licence": "Apache-2.0 and others (LineageOS; source named by build-manifest.xml)",
+  "source": "LineageOS's download API v2 (https://download.lineageos.org/api/v2/devices/hotdog/builds), the build REL1's newest passing full check names, with the API's SHA-256"
+ },
+ "builds": [
+  {
+   "id": "antumbra-module",
+   "group": "Antumbra",
+   "option": "module",
+   "pattern": "^antumbra-module-[0-9][0-9A-Za-z.+-]{0,40}\\.zip$",
+   "version": "the newest successful antumbra-android run",
+   "artifact": "antumbra-android-module-<run number>",
+   "licence": "GPL-3.0-or-later (tor: GPL-3.0; antumbra/android/README.md, Licence)",
+   "source": "Antumbra's module zip from the newest successful antumbra-android.yml run on the branch (artifact kept 5 days); unsigned until REL3"
+  },
+  {
+   "id": "antumbra-welcome",
+   "group": "Antumbra",
+   "option": "welcome",
+   "pattern": "^app-debug\\.apk$",
+   "stage_name": "antumbra-welcome-debug.apk",
+   "version": "the newest successful antumbra-android run (debug build)",
+   "artifact": "antumbra-android-welcome-<run number>",
+   "licence": "GPL-3.0-or-later",
+   "source": "Welcome's debug APK from the same antumbra-android.yml run (artifact kept 5 days); the release build and its signature come with REL3 and decision D9"
+  }
+ ],
+ "files": [
+  {
+   "id": "magisk",
+   "group": "Magisk",
+   "name": "Magisk-v31.0.apk",
+   "version": "v31.0",
+   "url": "https://github.com/topjohnwu/Magisk/releases/download/v31.0/Magisk-v31.0.apk",
+   "size": 11248935,
+   "sha256": "2c8a488b9a5293e578e95ae4f07e3c57aba4feec4a52ca4dd852a2692d6dd4e8",
+   "licence": "GPL-3.0 (source: the v31.0 tag of github.com/topjohnwu/Magisk)",
+   "redistributable": true,
+   "mirror": true,
+   "source": "Magisk's v31.0 GitHub release; the release publishes no checksums file, so the SHA-256 was computed from the release download on 2026-12-07 and pinned"
+  },
+  {
+   "id": "payload-dumper-go-windows-amd64",
+   "group": "payload-dumper-go",
+   "name": "payload-dumper-go_2.1.0_windows_amd64.tar.gz",
+   "version": "2.1.0",
+   "platform": "Windows, x86-64",
+   "url": "https://github.com/ssut/payload-dumper-go/releases/download/2.1.0/payload-dumper-go_2.1.0_windows_amd64.tar.gz",
+   "size": 3542058,
+   "sha256": "45483c54bdd9219b8dcdb757256e7ce7a2bf9552d0e43f32e03389a1f0c55b15",
+   "checksums_url": "https://github.com/ssut/payload-dumper-go/releases/download/2.1.0/payload-dumper-go_sha256checksums.txt",
+   "licence": "Apache-2.0",
+   "redistributable": true,
+   "mirror": true,
+   "source": "payload-dumper-go's 2.1.0 GitHub release (tag commit c3a50ba8d784764c06143c1f82971cd81a77f9d6); the SHA-256 is the release's own checksums file's, checked again at every stage"
+  },
+  {
+   "id": "payload-dumper-go-linux-amd64",
+   "group": "payload-dumper-go",
+   "name": "payload-dumper-go_2.1.0_linux_amd64.tar.gz",
+   "version": "2.1.0",
+   "platform": "Linux, x86-64",
+   "url": "https://github.com/ssut/payload-dumper-go/releases/download/2.1.0/payload-dumper-go_2.1.0_linux_amd64.tar.gz",
+   "size": 3947304,
+   "sha256": "bbbb53a71955c69272afdef7bc7e83a1bb1770f453d0c21dcaf61a3ba0463c11",
+   "checksums_url": "https://github.com/ssut/payload-dumper-go/releases/download/2.1.0/payload-dumper-go_sha256checksums.txt",
+   "licence": "Apache-2.0",
+   "redistributable": true,
+   "mirror": true,
+   "source": "payload-dumper-go's 2.1.0 GitHub release (tag commit c3a50ba8d784764c06143c1f82971cd81a77f9d6); the SHA-256 is the release's own checksums file's, checked again at every stage"
+  },
+  {
+   "id": "payload-dumper-go-darwin-arm64",
+   "group": "payload-dumper-go",
+   "name": "payload-dumper-go_2.1.0_darwin_arm64.tar.gz",
+   "version": "2.1.0",
+   "platform": "macOS, Apple silicon",
+   "url": "https://github.com/ssut/payload-dumper-go/releases/download/2.1.0/payload-dumper-go_2.1.0_darwin_arm64.tar.gz",
+   "size": 3193731,
+   "sha256": "7f78ac6fe7f449c309ac82d85fa2303bb045fa729e0e975e3257c2ce4044715b",
+   "checksums_url": "https://github.com/ssut/payload-dumper-go/releases/download/2.1.0/payload-dumper-go_sha256checksums.txt",
+   "licence": "Apache-2.0",
+   "redistributable": true,
+   "mirror": true,
+   "source": "payload-dumper-go's 2.1.0 GitHub release (tag commit c3a50ba8d784764c06143c1f82971cd81a77f9d6); the SHA-256 is the release's own checksums file's, checked again at every stage"
+  },
+  {
+   "id": "platform-tools-win",
+   "group": "platform-tools",
+   "name": "platform-tools_r37.0.3-win.zip",
+   "version": "r37.0.3",
+   "platform": "Windows",
+   "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip",
+   "size": 8188601,
+   "sha256": "89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d",
+   "sha1": "7fea85bc18d0480bc81d3603952d666f49496e5a",
+   "licence": "Android Software Development Kit License (Google): not redistributed",
+   "redistributable": false,
+   "mirror": false,
+   "source": "Google's SDK repository (https://dl.google.com/android/repository/repository2-3.xml lists r37.0.3 with this size and SHA-1); the SHA-256 was computed from Google's download on 2026-12-07, whose SHA-1 matched"
+  },
+  {
+   "id": "platform-tools-linux",
+   "group": "platform-tools",
+   "name": "platform-tools_r37.0.3-linux.zip",
+   "version": "r37.0.3",
+   "platform": "Linux",
+   "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-linux.zip",
+   "size": 9571024,
+   "sha256": "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1",
+   "sha1": "e1579b288a7ae4e9bc28dedec6a154d78b3c04ed",
+   "licence": "Android Software Development Kit License (Google): not redistributed",
+   "redistributable": false,
+   "mirror": false,
+   "source": "Google's SDK repository (https://dl.google.com/android/repository/repository2-3.xml lists r37.0.3 with this size and SHA-1); the SHA-256 was computed from Google's download on 2026-12-07, whose SHA-1 matched"
+  },
+  {
+   "id": "platform-tools-darwin",
+   "group": "platform-tools",
+   "name": "platform-tools_r37.0.3-darwin.zip",
+   "version": "r37.0.3",
+   "platform": "macOS",
+   "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip",
+   "size": 16597626,
+   "sha256": "df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6",
+   "sha1": "d48920e2650321710b4d15d3acd9e277d59cd55b",
+   "licence": "Android Software Development Kit License (Google): not redistributed",
+   "redistributable": false,
+   "mirror": false,
+   "source": "Google's SDK repository (https://dl.google.com/android/repository/repository2-3.xml lists r37.0.3 with this size and SHA-1); the SHA-256 was computed from Google's download on 2026-12-07, whose SHA-1 matched"
+  },
+  {
+   "id": "oxygenos-oos12-latest-hd1911",
+   "group": "OxygenOS",
+   "name": "HD1911_11.F.22_3220_202303231815.zip",
+   "version": "OxygenOS 12 (the latest full package): 11.F.22, HD1911_11.F.22_3220_202303231815",
+   "platform": "HD1911",
+   "url": "https://gauss-componentotacostmanual-sg.allawnofs.com/remove-281cee08e77dac61799725df64b7020c/component-ota/23/03/28/44084675044348df9417b6a4a160c8bb.zip",
+   "size": 4328752023,
+   "sha256": "677c2bb1a133e72d56f24bed387325468bb15efa8da90154ba55820774802e9b",
+   "md5": "4eb9c8bf005ad8b76ed0fc23ddc6f6e4",
+   "licence": "proprietary (OnePlus): never mirrored",
+   "redistributable": false,
+   "mirror": false,
+   "source": "OnePlus's OTA download server (allawnofs.com); OnePlus no longer publishes the list or MD5s, so the URL and MD5 come from a community list of OnePlus 7T Pro builds (third party) and were used only to cross-check: the SHA-256 was computed from OnePlus's own download on 2026-12-11, whose MD5 matched"
+  }
+ ]
+}

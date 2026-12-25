@@ -1,0 +1,261 @@
+name: Antumbra test bench
+
+# TB1: the CI's virtual phone, by hand, in a web browser: see its screen,
+# tap, type, use Welcome, press Start Antumbra, browse through Tor. For
+# testing the project. antumbra/android/testbench/README.md is the owner's
+# page.
+#
+# How it starts. A commit on the Antumbra branch that changes
+# antumbra/android/testbench/start (minutes, android 16 or 17, module yes or
+# no). workflow_dispatch (Run workflow) works too once this file is on the
+# default branch; its inputs then win over the file. Only one session runs:
+# a new start cancels the one still running.
+#
+# One job after the settings:
+#   settings  reads the start file, and fails at once, saying how to set it,
+#             when the secret ANTUMBRA_TESTBENCH_PASSWORD is missing or
+#             shorter than 12 characters.
+#   bench     the module zip and Welcome APK of the newest successful
+#             antumbra-android.yml run on the branch (nothing is rebuilt;
+#             module=no needs neither); the screen: Xvfb with the emulator's
+#             window, x11vnc and websockify on 127.0.0.1, nginx on 127.0.0.1
+#             in front of them with HTTP basic auth (the password's hash
+#             only); a Cloudflare quick tunnel (cloudflared pinned by version
+#             and SHA-256, no account) to nginx, a missing and a wrong
+#             password tried through it, and the link in the job summary;
+#             then the phone (testbench/phone.sh: the CI's own install steps)
+#             for the minutes asked; then everything shut down.
+#
+# The repository is public, and so are this workflow's logs and summaries:
+# the link may be seen, the password never is (it is only in the
+# environment of the three steps that need it, never on a command line, and
+# only its hash is written, on the runner). The link alone grants nothing.
+# Nothing is uploaded: the bench keeps no artifact.
+
+on:
+  push:
+    branches: [claude/tails-mobile-privacy-os-c71ate]
+    paths: ['antumbra/android/testbench/start']
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: 'Minutes with the phone once it is ready (10 to 300)'
+        type: number
+        default: 60
+      android:
+        description: 'Android version'
+        type: choice
+        options: ['16', '17']
+        default: '16'
+      module:
+        description: 'yes: Antumbra (module and Welcome); no: plain Android'
+        type: choice
+        options: ['yes', 'no']
+        default: 'yes'
+
+permissions:
+  actions: read
+  contents: read
+
+# One session at a time: a new start cancels the one still running.
+concurrency:
+  group: antumbra-testbench
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ANTUMBRA_BRANCH: claude/tails-mobile-privacy-os-c71ate
+  ANTUMBRA_SERIAL: emulator-5554
+
+jobs:
+  settings:
+    name: settings and the password
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      minutes: ${{ steps.read.outputs.minutes }}
+      android: ${{ steps.read.outputs.android }}
+      module: ${{ steps.read.outputs.module }}
+      api_level: ${{ steps.read.outputs.api_level }}
+      image_api: ${{ steps.read.outputs.image_api }}
+      target: ${{ steps.read.outputs.target }}
+      emulator_build: ${{ steps.read.outputs.emulator_build }}
+      features: ${{ steps.read.outputs.features }}
+      image: ${{ steps.read.outputs.image }}
+      job_timeout: ${{ steps.read.outputs.job_timeout }}
+      phone_timeout: ${{ steps.read.outputs.phone_timeout }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || env.ANTUMBRA_BRANCH }}
+          persist-credentials: false
+
+      # Prints a sentence, never the value.
+      - name: 'The password (secret ANTUMBRA_TESTBENCH_PASSWORD): set, 12 characters or more'
+        env:
+          TB_PASSWORD: ${{ secrets.ANTUMBRA_TESTBENCH_PASSWORD }}
+        run: bash antumbra/android/testbench/testbench.sh secret-check
+
+      - name: The session's settings (testbench/start)
+        id: read
+        env:
+          TB_IN_MINUTES: ${{ inputs.minutes }}
+          TB_IN_ANDROID: ${{ inputs.android }}
+          TB_IN_MODULE: ${{ inputs.module }}
+        run: |
+          out=$(bash antumbra/android/testbench/testbench.sh settings antumbra/android/testbench/start) || exit 1
+          printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$out"
+
+  bench:
+    name: 'the bench (Android ${{ needs.settings.outputs.android }}, module: ${{ needs.settings.outputs.module }}, ${{ needs.settings.outputs.minutes }} minutes)'
+    needs: settings
+    runs-on: ubuntu-24.04
+    # The minutes plus 50 for the rest, at most 360 (testbench.sh settings).
+    timeout-minutes: ${{ fromJSON(needs.settings.outputs.job_timeout) }}
+    env:
+      TB_MINUTES: ${{ needs.settings.outputs.minutes }}
+      TB_ANDROID: ${{ needs.settings.outputs.android }}
+      TB_MODULE: ${{ needs.settings.outputs.module }}
+      TB_PHONE_TIMEOUT: ${{ needs.settings.outputs.phone_timeout }}
+      ANTUMBRA_CI_IMAGE: ${{ needs.settings.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || env.ANTUMBRA_BRANCH }}
+          persist-credentials: false
+
+      - name: Directories
+        run: |
+          {
+            echo "TB_DIR=$RUNNER_TEMP/tb-private"
+            echo "TB_WEB=$RUNNER_TEMP/tb-web"
+            echo "ANTUMBRA_CI_OUT=$RUNNER_TEMP/tb-private/report"
+            echo "ANTUMBRA_WELCOME_APK=$RUNNER_TEMP/welcome/app-debug.apk"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/tb-private/report" "$RUNNER_TEMP/tb-web"
+          chmod 700 "$RUNNER_TEMP/tb-private"
+
+      - name: The newest successful build of Antumbra Android on the branch
+        id: build
+        if: env.TB_MODULE == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TB_BRANCH: ${{ env.ANTUMBRA_BRANCH }}
+        run: |
+          out=$(bash antumbra/android/testbench/testbench.sh find-build) || exit 1
+          printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
+          number=$(sed -n 's/^number=//p' <<<"$out")
+          sha=$(sed -n 's/^sha=//p' <<<"$out")
+          created=$(sed -n 's/^created=//p' <<<"$out")
+          echo "TB_BUILD=The build: Antumbra Android run #$number (commit ${sha:0:12}, $created)." >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v7
+        if: env.TB_MODULE == 'yes'
+        with:
+          name: antumbra-android-module-${{ steps.build.outputs.number }}
+          path: ${{ runner.temp }}/module
+          run-id: ${{ steps.build.outputs.id }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@v7
+        if: env.TB_MODULE == 'yes'
+        with:
+          name: antumbra-android-welcome-${{ steps.build.outputs.number }}
+          path: ${{ runner.temp }}/welcome
+          run-id: ${{ steps.build.outputs.id }}
+          github-token: ${{ github.token }}
+
+      - name: The module zip and the Welcome APK
+        if: env.TB_MODULE == 'yes'
+        run: |
+          zip=$(ls "$RUNNER_TEMP"/module/antumbra-module-*.zip)
+          echo "ANTUMBRA_MODULE_ZIP=$zip" >> "$GITHUB_ENV"
+          [ -f "$ANTUMBRA_WELCOME_APK" ] || { echo "::error::no Welcome APK"; exit 1; }
+          for f in "$zip" "$ANTUMBRA_WELCOME_APK"; do
+            echo "$(sha256sum <"$f" | cut -d ' ' -f 1)  ${f#"$RUNNER_TEMP"/}"
+          done
+
+      # Ubuntu's packages: the screen's servers, the proxy, and the X
+      # libraries the emulator's window (Qt's xcb plugin) loads, as Antumbra
+      # Live installs them. policy-rc.d keeps Ubuntu's own nginx service
+      # from starting (it would listen on port 80 of every address); only
+      # the bench's nginx runs, on 127.0.0.1.
+      - name: Packages for the screen, the proxy and the emulator's window
+        timeout-minutes: 8
+        run: |
+          printf '#!/bin/sh\nexit 101\n' | sudo tee /usr/sbin/policy-rc.d >/dev/null
+          sudo chmod 755 /usr/sbin/policy-rc.d
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb x11vnc novnc websockify nginx xdotool x11-utils \
+            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-xfixes0 libgl1 libegl1 \
+            libpulse0 libnss3
+          sudo rm -f /usr/sbin/policy-rc.d
+          sudo systemctl stop nginx 2>/dev/null || true
+          dpkg-query -W xvfb x11vnc novnc websockify nginx
+
+      - name: shellcheck and the bench's dry run
+        run: |
+          shellcheck -x antumbra/android/testbench/testbench.sh antumbra/android/testbench/phone.sh antumbra/android/testbench/tests/dry-run.sh
+          bash antumbra/android/testbench/tests/dry-run.sh
+
+      - name: cloudflared (pinned, SHA-256 checked)
+        timeout-minutes: 3
+        run: bash antumbra/android/testbench/testbench.sh cloudflared "$RUNNER_TEMP/cloudflared"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: The screen (Xvfb, x11vnc, websockify, nginx with the password, all on 127.0.0.1)
+        timeout-minutes: 3
+        env:
+          TB_PASSWORD: ${{ secrets.ANTUMBRA_TESTBENCH_PASSWORD }}
+        run: bash antumbra/android/testbench/testbench.sh serve
+
+      # Tries a missing and a wrong password through the tunnel before the
+      # link goes into this step's summary, which shows when the step ends.
+      - name: The link (Cloudflare quick tunnel), checked, in the summary
+        id: tunnel
+        timeout-minutes: 12
+        env:
+          TB_PASSWORD: ${{ secrets.ANTUMBRA_TESTBENCH_PASSWORD }}
+        run: bash antumbra/android/testbench/testbench.sh tunnel
+
+      # The emulator with a window (no -no-window; DISPLAY is the virtual
+      # screen), on KVM, the image, emulator build and features of
+      # antumbra-android.yml's matching job.
+      - name: 'The phone: set up, then yours for the minutes asked'
+        timeout-minutes: ${{ fromJSON(needs.settings.outputs.phone_timeout) }}
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
+        with:
+          api-level: ${{ needs.settings.outputs.api_level }}
+          system-image-api-level: ${{ needs.settings.outputs.image_api }}
+          target: ${{ needs.settings.outputs.target }}
+          arch: x86_64
+          profile: pixel_6
+          cores: 3
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-build: ${{ needs.settings.outputs.emulator_build }}
+          force-avd-creation: true
+          disable-animations: true
+          enable-hw-keyboard: true
+          emulator-boot-timeout: 900
+          emulator-options: >-
+            -gpu swiftshader_indirect -no-snapshot -wipe-data -noaudio -no-boot-anim
+            -camera-back none -camera-front none -feature -WiFiPacketStream${{ needs.settings.outputs.features }}
+          script: bash antumbra/android/testbench/phone.sh
+
+      - name: Shut down the link and the screen
+        if: always()
+        run: |
+          adb -s "$ANTUMBRA_SERIAL" emu kill >/dev/null 2>&1 || true
+          bash antumbra/android/testbench/testbench.sh stop || true
