@@ -306,8 +306,10 @@ that netd does not flush.
   apps: LineageOS 23.2 grants restricted-mode access to every app whose switch
   is on (read in its source by the module part), so "no network" as the
   default for newly installed apps needs Welcome to switch each new app off
-  as it is installed **[unknown]**. Later: a separate Tor circuit per app,
-  so trackers in different apps cannot link activity through a shared exit.
+  as it is installed **[unknown]**; UI5 part 2's design ("L3 in Welcome",
+  below) uses the firewall for that instead. Later: a separate Tor circuit
+  per app, so trackers in different apps cannot link activity through a
+  shared exit.
 - **L4: where apps come from.** Only Antumbra's curated repository by default.
   F-Droid, with its "Tracking" and "Ads" labels, in Administration sessions.
   Later: an offline scan of new apps for known tracker code (Exodus
@@ -321,6 +323,68 @@ that netd does not flush.
 CNAME chains); hard-coded addresses; DNS-over-HTTPS servers not on the list;
 tracking code that sends data to shared, ordinary domains. A clean scan does
 not prove that an app does not track.
+
+### L3 in Welcome: the per-app network page (UI5 part 2) — design
+
+Read 25 Dec 2026 in LineageOS `lineage-24.0` (frameworks_base, Connectivity,
+Settings) and AOSP `android16-qpr2-release`, `android17-release` **[verified]**.
+
+- **What LineageOS has.** Settings' app data usage page (`AppDataUsage.java`)
+  adds or removes uid policies: "Network access" `POLICY_REJECT_ALL`,
+  "Wi-Fi" `POLICY_REJECT_WIFI`, "Mobile data" `POLICY_REJECT_CELLULAR`,
+  "VPN" `POLICY_REJECT_VPN`, "Background data"
+  `POLICY_REJECT_METERED_BACKGROUND`. With `restricted_networking_mode=1`,
+  NetworkPolicyManagerService allows in BPF's `FIREWALL_CHAIN_RESTRICTED`
+  every uid without `POLICY_REJECT_ALL`. Wi-Fi and mobile go to
+  ConnectivityService: the uid is left out of that network's netd uid ranges
+  and, while it is its active network, put in `FIREWALL_CHAIN_OEM_DENY_1`.
+  Both chains also drop on loopback (only the background chain spares `lo`,
+  `bpf/progs/netd.c`), so a blocked app cannot reach tor's TransPort either.
+  Plain AOSP has only the metered-background policies: the CI emulator has
+  no per-app switches.
+- **Background does not work under Antumbra.** It (like a device owner's
+  only per-app network call, `setMeteredDataDisabledPackages`) is enforced
+  by netd's costly-interface chains on the socket that leaves the phone,
+  which after the redirect is tor's. Left out of the first version.
+- **Who may set them.** `setUidPolicy` needs MANAGE_NETWORK_POLICY
+  (signature); DevicePolicyManagerService has no call for these policies;
+  `cmd netpolicy` (`NetworkPolicyManagerShellCommand.java`, identical in both
+  trees) only edits the restrict-background lists. Root can: the permission
+  has no app-op, so PermissionEnforcer asks `Context.checkPermission`, and
+  `ActivityManager.checkComponentPermission` grants app ID 0 everything. A
+  `NetPolicy` class in Welcome's APK, run by the module like `BindGrant`,
+  calls `INetworkPolicyManager.setUidPolicy` and `getUidPolicy`.
+- **Recommended: Antumbra's firewall first, LineageOS's switches as its
+  mirror.** (1) A per-app chain: in each running user's app range (10000 to
+  19999) an app ID goes on into the Tor redirect only if Welcome allows it;
+  every other uid there, and the SDK sandbox range, is rejected. Never a uid
+  below 10000 (radio, IMS, tor, the filter); the dialer calls through
+  Telecom, not the network: emergency calls are untouched. (2) The module
+  mirrors the choices into LineageOS (`POLICY_REJECT_ALL`; Wi-Fi and mobile
+  exist only there), so Settings shows the truth; a change made in Settings
+  is put back at the next check and logged: Welcome is the authority while
+  it is the device owner. On plain Android the page shows only "Network".
+- **Install-time rule.** `ACTION_PACKAGE_ADDED` reaches Welcome (`AppWatch`)
+  only after the install has committed, and LineageOS blocks a new app
+  itself only when it lacks INTERNET (`mPackageReceiver`), so a switch set
+  then leaves a window (an installer's "Open") **[unknown: how long]**. The
+  firewall's default refusal has none: a new app ID is refused from its
+  first packet until the person allows it on the page. System apps are
+  listed as allowed and are not switchable.
+- **The channel.** Welcome's provider gains a uid-0-only path
+  (`.../netapps`: app ID with the network, Wi-Fi and mobile choices) and the
+  session row a last column `netapps_gen`, so the module reads the list only
+  when it changed and only while `welcome_is_owner`; one bad row refuses the
+  list (the last good one stays; none means every app ID refused).
+- **CI (API 36 and 37):** the chain end to end (a test app refused, allowed
+  through Tor, a fresh install refused even when launched at once);
+  `NetPolicy` as root (a value set and read back: AOSP stores the bits,
+  enforcing none); provider and parser. **Phone only:** LineageOS's
+  enforcement, the Settings switches, Wi-Fi against mobile, the revert.
+- **Open:** where the choices are kept across boots (NPMS also writes them to
+  `/data/system/netpolicy.xml`); background; the install window; shared uids;
+  apps the person installed before this ships (refused until allowed, or
+  allowed once as they were: the owner's choice, asked before it is built).
 
 ## 7. Boot sequence and failing closed
 
