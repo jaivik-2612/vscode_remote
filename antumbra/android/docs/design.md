@@ -196,6 +196,95 @@ Emergency item there (`welcome_power_menu_emergency`; the item is never
 pressed in a test). A power-menu entry for Quick power off (Stage 2) is an
 item to choose, not a press pattern.
 
+### LineageOS's lock-screen switches and the auto reboot (UI5 part 4)
+
+Read 28 Dec 2026 in LineageOS `lineage-24.0` **[verified in source;
+phone unchecked]**: lineage-sdk `sdk/src/java/lineageos/providers/LineageSettings.java`
+and `packages/LineageSettingsProvider/` (its `AndroidManifest.xml` and
+`LineageSettingsProvider.java`); frameworks_base
+`services/usb/java/com/android/server/usb/UsbDeviceManager.java`,
+`packages/SystemUI/src/com/android/keyguard/KeyguardPinViewController.java`
+and `services/core/java/com/android/server/trust/TrustManagerService.java`;
+packages_apps_Settings
+`src/com/android/settings/security/screenlock/PinScramblePreferenceController.java`;
+packages_apps_LineageParts `res/xml/trust_preferences.xml` and
+`src/org/lineageos/lineageparts/trust/TrustPreferences.java`.
+
+- **Scrambled PIN pad.** `LineageSettings.System`
+  `lockscreen_scramble_pin_layout` (`LOCKSCREEN_PIN_SCRAMBLE_LAYOUT`,
+  boolean validator: 0 off, 1 on), a per-user value: SystemUI's
+  `KeyguardPinViewController` reads it for the selected user each time the
+  PIN pad appears. Settings offers it as the screen lock's *Scramble
+  layout* only with a PIN. The module sets 1 once per user in the
+  foreground, so each session's throwaway user has it too.
+- **USB restricted while locked.** `LineageSettings.Global`
+  `trust_restrict_usb` (moved there from Secure in the provider's database
+  version 16; `InclusiveIntegerRangeValidator(0, 2)`): 0 never, 1 only
+  when the screen is locked, 2 always (LineageParts' *Restrict USB*:
+  *Always allow USB connections*, *Allow USB connections when unlocked*,
+  *Deny USB connections*). `UsbDeviceManager` observes the value and, at
+  each change, keyguard change and USB state change, calls
+  `UsbManager.enableUsbDataSignal(!restrict)` with restrict = (1 and the
+  keyguard showing and no device or host connected) or 2, only on a USB HAL
+  of 1.3 or later. It takes effect at once, without a reboot. USB data
+  signalling off leaves charging alone (the same HAL call as
+  `DevicePolicyManager.setUsbDataSignalingEnabled`). With 1, a cable
+  already connected when the phone locks keeps working (LineageOS avoids
+  ejecting connected devices), and a cable connected while the lock screen
+  shows carries no data, adb included, until the phone is unlocked. The
+  Trust page shows the item only when `TrustInterface.hasUsbRestrictor()`
+  (`DevicePolicyManager.canUsbDataSignalingBeDisabled()`); whether the
+  hotdog's USB HAL can is **[unknown]**: if not, the value does nothing.
+  The module sets 1 once per boot and keeps a 2.
+- **How the module writes them.** As root, through
+  `LineageSettingsProvider` (authority `lineagesettings`, in the system
+  process, exported, write permission `lineageos.permission.WRITE_SETTINGS`
+  and, for Secure and Global, `WRITE_SECURE_SETTINGS`, which root passes):
+  `content call --uri content://lineagesettings --method PUT_system|PUT_global
+  --arg KEY --extra value:s:1 --extra _user:i:N`, then `GET_…` to read it
+  back (`Result: Bundle[{value=1}]`). `call` honours `_user`
+  (`CALL_METHOD_USER_KEY`); `insert` and `query` take the caller's user
+  only, 0 for root. Android's own `settings` command knows only Android's
+  three tables. An Android without `ro.lineage.version` (the CI's
+  plain-AOSP emulator, whose adb CI needs) is never asked, and one line
+  is logged; a LineageOS provider that does not answer is tried three
+  times, then logged and left.
+- **The owner's adb.** From the first start with the module, adb and USB
+  file transfer need the phone unlocked before the cable goes in
+  (`install.md`, section 7, "USB while locked"); recovery's sideload is
+  untouched. CI's emulator is not affected (no LineageOS).
+- **Auto reboot after a set time locked.** In the module, not Welcome:
+  root can read the lock state and restart the phone without a
+  permission. The lock state is TrustManagerService's
+  `deviceLocked` for the current user in `dumpsys trust` (`dumpUser`: ` User
+  "…" (id=N, flags=…) (current): trustState=…, trustManaged=…,
+  deviceLocked=1, …`; `deviceLocked` = secure, keyguard showing, not
+  trusted by an agent and not unlocked by a biometric, true until the
+  first unlock), read every 10 seconds. The time counts on the time since
+  boot (`/proc/uptime`, deep sleep included) from the first locked reading;
+  every other reading (unlocked, no secure lock, safe mode, a dump not in
+  that layout) starts it again, so an unreadable state never restarts the
+  phone. At the limit (18 hours; whole hours in the root-only file
+  `/data/adb/antumbra-reboot`, 0 for never) the module restarts it with
+  `svc power reboot` (PowerManager's reboot: Android's own shutdown, which
+  the module answers as for any other), after logging the reason, but
+  never while the cell radio's watch holds (a call, emergency callback
+  mode, the 5 minutes after a call, a call state it cannot read), keeps an
+  emergency sign or a doubt (MOD11), reads callback mode in
+  `ril.cdma.inecmmode`, or has not looked in the last 20 seconds (it is
+  then asked to look, and the decision made again). A restart returns the
+  phone to the state before the first unlock: the user's credential-
+  encrypted keys leave memory and the session ends, as a Quick power off
+  would. Not covered: an unlock and a new lock between two readings (10
+  seconds apart) is not seen, and a phone that cannot be restarted (the
+  framework hung) stays as it is.
+- **What only the phone can show.** That the provider takes root's
+  `content call` on 24.0 as read; that the hotdog's USB HAL switches data
+  off (the Trust page lists *Restrict USB*; `adb devices` empty with the
+  cable plugged in while locked); that the PIN pad is scrambled; that the
+  trust dump has the layout above on the phone's build; and one restart
+  with a short limit.
+
 ## 5. The firewall policy
 
 The rules were derived for Android from scratch. Translating Tails' rules
@@ -781,3 +870,12 @@ These are decisions the parts took, each explained in its README:
 - Relocking: https://github.com/chenxiaolong/avbroot/issues/299
 - GPU bug: https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-2025-21479
 - Server prices: https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/
+- LineageOS 24.0's lock-screen switches (UI5 part 4):
+  https://github.com/LineageOS/android_lineage-sdk/blob/lineage-24.0/sdk/src/java/lineageos/providers/LineageSettings.java,
+  https://github.com/LineageOS/android_lineage-sdk/tree/lineage-24.0/packages/LineageSettingsProvider,
+  https://github.com/LineageOS/android_lineage-sdk/blob/lineage-24.0/lineage/lib/main/java/org/lineageos/platform/internal/TrustInterfaceService.java,
+  https://github.com/LineageOS/android_frameworks_base/blob/lineage-24.0/services/usb/java/com/android/server/usb/UsbDeviceManager.java,
+  https://github.com/LineageOS/android_frameworks_base/blob/lineage-24.0/packages/SystemUI/src/com/android/keyguard/KeyguardPinViewController.java,
+  https://github.com/LineageOS/android_frameworks_base/blob/lineage-24.0/services/core/java/com/android/server/trust/TrustManagerService.java,
+  https://github.com/LineageOS/android_packages_apps_Settings/blob/lineage-24.0/src/com/android/settings/security/screenlock/PinScramblePreferenceController.java,
+  https://github.com/LineageOS/android_packages_apps_LineageParts/blob/lineage-24.0/res/xml/trust_preferences.xml

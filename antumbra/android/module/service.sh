@@ -46,7 +46,13 @@
 #      first settings and the home app, once per user, before Lawnchair
 #      first starts for it (lib/antumbra.sh, "The launcher"); and, while
 #      tor is connected, its built circuits to Welcome alone for its Tor
-#      page (UI5, method module_circuits), never into status.json;
+#      page (UI5, method module_circuits), never into status.json; on
+#      LineageOS, its own lock-screen switches (UI5 part 4): USB data off
+#      while locked, once per boot, and the scrambled PIN pad, once per
+#      user; and the auto reboot: a restart once the phone has stayed
+#      locked for 18 hours (/data/adb/antumbra-reboot: other hours, or 0
+#      for never), never during a call, callback mode or the 5 minutes
+#      after a call;
 #   7. wait for the Welcome screen's Start (started=1 in its provider, and
 #      Welcome the device owner): offline keeps tor's network off; direct
 #      and bridges set the bridges, if any, and DisableNetwork 0 over tor's
@@ -747,6 +753,20 @@ while :; do
 	if [ "$SETTINGS_DONE" = 1 ] && [ "$SHUTDOWN_DONE" = 0 ]; then
 		circ_step "$NOW"
 		[ "$CIRC_TURN" != "$NOW" ] || ports_check
+	fi
+
+	# 8f. UI5 part 4 (lib/antumbra.sh, "LineageOS's lock-screen switches
+	# and the auto reboot"): on LineageOS, USB data off while locked once
+	# per boot and the scrambled PIN pad once per user in the foreground;
+	# then, every 10 seconds, the lock state, and a restart once the phone
+	# has stayed locked for the set time (18 hours; 0 in
+	# /data/adb/antumbra-reboot: never), never during a call, callback
+	# mode or the 5 minutes after a call. A turn that asked a system
+	# service for either checks the ports again at once.
+	if [ "$SETTINGS_DONE" = 1 ] && [ "$SHUTDOWN_DONE" = 0 ]; then
+		lsw_step "$NOW"
+		ar_step "$NOW"
+		{ [ "$LSW_TURN" = "$NOW" ] || [ "$AR_TURN" = "$NOW" ]; } && ports_check
 	fi
 
 	S_NOW_PROBLEM=$P_PORTS

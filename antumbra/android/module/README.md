@@ -278,6 +278,16 @@ the person may set by hand for tor.
      palette written once for a user not yet handled in this boot (see
      "The look: Antumbra's palette in every session" below); a turn that
      asked the settings provider checks the ports again too;
+   - **LineageOS's lock-screen switches** (UI5 part 4): on LineageOS,
+     USB data off while locked (`trust_restrict_usb` 1) once per boot and
+     the scrambled PIN pad (`lockscreen_scramble_pin_layout` 1) once per
+     user in the foreground; on any other Android (the CI's emulator)
+     nothing is asked and one line is logged;
+   - **the auto reboot** (UI5 part 4): every 10 seconds the lock state
+     (`dumpsys trust`), and a restart (`svc power reboot`) once the phone
+     has stayed locked for 18 hours, never during a call, callback mode
+     or the 5 minutes after a call (see "LineageOS's lock-screen switches
+     and the auto reboot" below);
    - `status.json` is rewritten when something changed, and at least once
      a minute;
    - when Android begins to shut down (`sys.shutdown.requested`, which
@@ -307,8 +317,11 @@ deletes itself and its data. While Android runs, the module's `service.sh`
 is stopped first (its cell radio watch would write the radio's values
 again; it checks that the recorded process ID is that script), and the
 script is run at once; tor, the filter and the firewall stay until the
-restart. It also deletes the early arm script and the Phone-mode gate
-(`/data/adb/antumbra-cell`). Wi-Fi calling's and video calling's
+restart. It also deletes the early arm script, the Phone-mode gate
+(`/data/adb/antumbra-cell`) and the auto reboot's hours
+(`/data/adb/antumbra-reboot`). LineageOS's scrambled PIN pad and USB
+restriction, which the module set at each boot, stay as they are: they
+are LineageOS's own switches, in Settings. Wi-Fi calling's and video calling's
 properties (MOD7) were never stored: during a boot nothing is needed (the
 module's `post-fs-data.sh` does not run in that boot, so they are
 LineageOS's own), and while Android runs the values `post-fs-data.sh`
@@ -343,7 +356,9 @@ Logs never contain bridge lines or addresses.
 Outside the tmpfs, on flash: `/data/adb/antumbra-cell` (root, 0600), the
 Phone-mode gate (below, "The Phone-mode gate"), written only by the
 install's PH3 step (or CI as root on the emulator), never by the module,
-and deleted by `uninstall.sh`; as installed it does not exist.
+and deleted by `uninstall.sh`; as installed it does not exist. And
+`/data/adb/antumbra-reboot` (root, 0600), the auto reboot's hours, written
+by hand if at all (below), deleted by `uninstall.sh`.
 
 ### status.json
 
@@ -1200,6 +1215,71 @@ content call --user 0 --uri content://org.antumbra.welcome.state --method module
 - **Emergency calls.** Nothing here touches calls, the radio or the
   firewall: a control-socket read as tor's uid and a `content call`.
 
+### LineageOS's lock-screen switches and the auto reboot (UI5 part 4)
+
+Read in LineageOS `lineage-24.0` (lineage-sdk
+`sdk/src/java/lineageos/providers/LineageSettings.java`,
+`packages/LineageSettingsProvider`; frameworks_base
+`services/usb/java/com/android/server/usb/UsbDeviceManager.java`,
+`packages/SystemUI/src/com/android/keyguard/KeyguardPinViewController.java`,
+`services/core/java/com/android/server/trust/TrustManagerService.java`).
+
+- **Scrambled PIN pad**: `LineageSettings.System`
+  `lockscreen_scramble_pin_layout`, 0 off, 1 on, per user (SystemUI reads
+  it for the user in front each time the PIN pad shows). Set to 1 once per
+  user in the foreground, so each session's throwaway user gets it too.
+  Only a PIN is affected.
+- **USB restricted while locked**: `LineageSettings.Global`
+  `trust_restrict_usb`, 0 never, 1 only while the lock screen shows, 2
+  always. Set to 1 once per boot; a 2 (the person's, stricter) is kept.
+  UsbDeviceManager watches it and applies it at once, no reboot: with 1,
+  USB data goes off (the USB HAL's `enableUsbDataSignal`, HAL 1.3 or
+  later; charging is not affected) once the lock screen shows and no cable
+  is connected, and on again at unlock. A cable connected while locked
+  carries no data, adb included, until the phone is unlocked; one
+  connected before keeps working.
+- **How.** As root, through LineageSettingsProvider (authority
+  `lineagesettings`, in the system process; root holds its write
+  permissions), read back after each write:
+
+  ```sh
+  content call --uri content://lineagesettings --method GET_system --arg lockscreen_scramble_pin_layout --extra _user:i:0
+  # Result: Bundle[{value=1}]   (value=null: unset)
+  content call --uri content://lineagesettings --method PUT_system --arg lockscreen_scramble_pin_layout --extra value:s:1 --extra _user:i:0
+  content call --uri content://lineagesettings --method PUT_global --arg trust_restrict_usb --extra value:s:1 --extra _user:i:0
+  ```
+
+  `insert` would take the caller's user (0) only; `call` takes `_user`.
+  Without `ro.lineage.version` (the CI's plain-AOSP emulator) nothing is
+  asked and one line is logged, so adb on the emulator is never touched;
+  on LineageOS a provider that gives no `Result: Bundle[…]` is tried three
+  times, 30 s apart, then left with one line. The log names the user
+  number only.
+- **Auto reboot.** `dumpsys trust` every 10 s: the line ` User "…" (id=N,
+  flags=…) (current): trustState=…, deviceLocked=1, …` (TrustManagerService's
+  `dumpUser`: a secure lock screen showing, not unlocked by a trust agent
+  or a biometric). The time counts from the first locked reading; anything
+  but exactly one such line with 0 or 1 (no lock screen set, safe mode, a
+  dump cut short or in another layout) counts as not locked and starts it
+  again. Once it reaches the limit (`ar_decide`): no reboot while the cell
+  radio's watch holds (`cell_hold`: a call, callback mode, the 5 minutes
+  after a call, or a call state it cannot read), while it keeps an
+  emergency sign or a doubt (MOD11's `CELL_EM_AT`, `CELL_UNK_AT`), while
+  `ril.cdma.inecmmode` says callback mode, or on a look older than 20 s
+  (the watch is then asked for a fresh one and the decision made at the
+  next turn). Then one log line with the reason, and `svc power reboot`
+  (Android's own shutdown, which `service.sh` handles as any other); a
+  refused one is tried again after 5 minutes. The limit is 18 hours; the
+  root-only file `/data/adb/antumbra-reboot` (checked like the Phone-mode
+  gate) can hold other whole hours, 1 to 999, or 0 for never:
+
+  ```sh
+  adb shell "su -c 'echo 0 > /data/adb/antumbra-reboot && chmod 0600 /data/adb/antumbra-reboot'"
+  ```
+
+  Anything else in it means 18 hours. Read at every check, so a change
+  counts at once (from the next locked reading when it was 0).
+
 ### PH3's NFLOG opt-in (MOD10)
 
 The firewall copies what it refuses (`ANTUMBRA_REJECT`, `ANTUMBRA_SQUAT`)
@@ -1713,7 +1793,20 @@ key, no JSON object), the real command lines (`cmd activity
 get-current-user`, `settings --user N get|put secure`), and `look_step`
 turn by turn (once per user, a new foreground user, an unreadable one,
 three tries 30 s apart on a failed read or write and then nothing, one
-log line without the value). Under
+log line without the value); UI5 part 4: LineageOS's switches over a
+stand-in for LineageSettingsProvider (written and read back when it
+answers, a person's 2 kept, three tries then one line when it does not,
+nothing asked and one line without `ro.lineage.version`, the real
+`content call` lines), and the auto reboot: `ar_limit` (the file's hours,
+0, leading zeros, anything else), `ar_lock_state` on TrustManagerService's
+dump layout (the user in front, two "current" lines, safe mode, another
+layout), `ar_decide` (below and at the limit, unlocked, unknown, 0 hours,
+the clock below the start, a call, callback mode, an unreadable call
+state, 299 and 300 s after a call, an emergency sign, a doubt, the
+property, a stale look) and `ar_step` turn by turn (the reason logged
+before the restart, an unlock or an unknown reading starting the time
+again, 0 hours never, a hold logged once, a stale look asked again, a
+refused restart). Under
 `sh`, dash, busybox and mksh (`MKSH=` names Android's).
 
 **`tests/e2e-host.sh`** (root, Linux): the module's real scripts with the
@@ -1727,7 +1820,8 @@ database "on flash", and the staged module. The stand-ins for `dumpsys`
 and `cmd` play Telecom (with Analytics entries in Android 16's layout), the
 telephony registry and airplane mode (with the phone process's part:
 `cell_on`, `enable_cellular_on_boot`, the radio) from files the test
-writes; the stand-in for `content` also plays Welcome's provider taking
+writes, and `dumpsys trust` (user 0 unlocked, unless the test writes
+another dump: the auto reboot never fires there); the stand-in for `content` also plays Welcome's provider taking
 the module's two words (`content call`, recorded), or refusing them
 (counted), or, with `welcome-old`, playing a Welcome from before WEL8 (no
 `cell` column: "Unknown column: cell" on standard error; `module_cell`:

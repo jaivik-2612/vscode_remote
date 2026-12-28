@@ -15,7 +15,10 @@
 # each), and is logged to /antumbra-test/connectivity.log instead (so that
 # the cell radio's tests see only their own dumps); while
 # /antumbra-test/connectivity-broken exists it answers as for a missing
-# service. Every other call is logged to /antumbra-test/dumpsys.log.
+# service. 'dumpsys trust' (the auto reboot, UI5 part 4) prints
+# /antumbra-test/trust when the tests wrote one, else user 0 unlocked, and
+# is logged to /antumbra-test/trust.log instead (likewise). Every other
+# call is logged to /antumbra-test/dumpsys.log.
 # Before the framework is up, and while /antumbra-test/dumpsys-broken
 # exists, it answers as for a missing service.
 T=/antumbra-test
@@ -28,6 +31,22 @@ if [ "${1-}" = connectivity ]; then
 		exit 1
 	fi
 	cat $T/connectivity
+	exit 0
+fi
+if [ "${1-}" = trust ]; then
+	echo "$*" >>$T/trust.log
+	if [ ! -f $T/framework-up ] || [ -e $T/dumpsys-broken ]; then
+		echo "Can't find service: trust"
+		exit 1
+	fi
+	if [ -f $T/trust ]; then
+		cat $T/trust
+	else
+		echo 'Trust manager state:'
+		echo ' User "Owner" (id=0, flags=0xc13) (current): trustState=UNTRUSTED, trustManaged=0, deviceLocked=0, isActiveUnlockRunning=0, strongAuthRequired=0x0'
+		echo '   Enabled agents:'
+		echo '   Events:'
+	fi
 	exit 0
 fi
 echo "${1-}" >>$T/dumpsys.log

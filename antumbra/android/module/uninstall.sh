@@ -27,7 +27,11 @@
 # (/data/adb/antumbra-cell, written by the install's PH3 step; WEL8) and
 # PH3's NFLOG opt-in (/data/adb/antumbra-nflog, written by hand for the
 # measurement; MOD10) and PH3's IMS switch (/data/adb/antumbra-ims-ipv6,
-# also written by hand; MOD9).
+# also written by hand; MOD9) and the auto reboot's hours
+# (/data/adb/antumbra-reboot, written by hand if at all; UI5 part 4).
+# LineageOS's scrambled PIN pad and USB restriction, which the module set
+# at each boot (UI5 part 4), stay as they are: they are LineageOS's own
+# switches, in Settings.
 #
 # Wi-Fi calling and video calling (MOD7): the module set their force-on
 # properties to 0 in memory only, never stored. During a boot nothing is
@@ -116,5 +120,5 @@ if ! grep -q ' /data/adb/antumbra ' /proc/mounts 2>/dev/null; then
 	rmdir /data/adb/antumbra 2>/dev/null
 fi
 rm -f /data/adb/antumbra-force /data/adb/antumbra-cell /data/adb/antumbra-nflog /data/adb/antumbra-ims-ipv6 \
-	/data/adb/post-fs-data.d/antumbra-arm.sh
+	/data/adb/antumbra-reboot /data/adb/post-fs-data.d/antumbra-arm.sh
 exit 0

@@ -4906,5 +4906,442 @@ step_check "circuits: circ_step writes no file, sets no property, logs no list" 
 step_check "service.sh: circ_step after refresh_tor, before status_write" \
 	test -n "$(sed -n '/refresh_tor "$_ask"/,/^	status_write$/p' "$MODULE/service.sh" | grep -F 'circ_step "$NOW"')"
 
+# --- UI5 part 4: LineageOS's lock-screen switches (lsw_get, lsw_set, lsw_step) --------
+# A stand-in for toybox (TB) that plays LineageSettingsProvider behind
+# 'content call': GET_<table>/PUT_<table>, the key as --arg, "value:s:V"
+# and "_user:i:N" as extras; values in LSW_STORE/<table>.<user> (global:
+# user 0, as the provider keeps it). FAKE_LSW=absent plays an Android
+# without the provider (the tool's error on standard error, nothing on
+# standard output, status 0); FAKE_LSW=stuck one whose writes do not hold.
+# Every call is logged to LSW_CALLS as "METHOD KEY [VALUE] USER".
+LSW_STORE=$LOGDIR/lsw
+LSW_CALLS=$LOGDIR/lsw-calls
+mkdir -p "$LSW_STORE"
+lsw_tb() {
+	_t_m='' _t_k='' _t_v='' _t_u=0 _t_uri=''
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--uri) _t_uri=$2 && shift ;;
+		--method) _t_m=$2 && shift ;;
+		--arg) _t_k=$2 && shift ;;
+		--extra)
+			case $2 in
+			value:s:*) _t_v=${2#value:s:} ;;
+			_user:i:*) _t_u=${2#_user:i:} ;;
+			esac
+			shift
+			;;
+		esac
+		shift
+	done
+	echo "$_t_m $_t_k${_t_v:+ $_t_v} $_t_u" >>"$LSW_CALLS"
+	if [ "${FAKE_LSW:-ok}" = absent ] || [ "$_t_uri" != content://lineagesettings ]; then
+		echo "Error while accessing provider:lineagesettings" >&2
+		echo "java.lang.IllegalStateException: Could not find provider: lineagesettings" >&2
+		return 0
+	fi
+	_t_tab=${_t_m#*_}
+	[ "$_t_tab" = global ] && _t_u=0
+	_t_f=$LSW_STORE/$_t_tab.$_t_u
+	case $_t_m in
+	GET_*)
+		_t_x=$(sed -n "s/^$_t_k=//p" "$_t_f" 2>/dev/null | tail -n 1)
+		echo "Result: Bundle[{value=${_t_x:-null}}]"
+		;;
+	PUT_*)
+		[ "${FAKE_LSW:-ok}" = stuck ] || echo "$_t_k=$_t_v" >>"$_t_f"
+		echo "Result: null"
+		;;
+	esac
+	return 0
+}
+lsw_calls() { tr '\n' '|' <"$LSW_CALLS" | sed 's/|$//'; }
+lsw_reset() {
+	LSW_LINEAGE='' LSW_OFF=0 LSW_USB=0 LSW_USER='' LSW_DONE='' LSW_TRIES=0 LSW_NEXT=0 LSW_TURN=''
+	FAKE_LSW=ok
+	rm -f "${LSW_STORE:?}"/*
+	: >"$LSW_CALLS"
+	: >"$LOGDIR/module.log"
+}
+OLD_TB=$TB
+TB=lsw_tb
+FAKE_LINEAGE=1
+is_lineage() { [ "$FAKE_LINEAGE" = 1 ]; }
+# lsw_get and lsw_set alone.
+lsw_reset
+expect "lsw_get: unset reads empty" "" "$(lsw_get system lockscreen_scramble_pin_layout 0)"
+if lsw_get system lockscreen_scramble_pin_layout 0 >/dev/null; then ok "lsw_get: answered"; else bad "lsw_get: unset counts as no answer"; fi
+echo "lockscreen_scramble_pin_layout=1" >"$LSW_STORE/system.10"
+expect "lsw_get: user 10's value" 1 "$(lsw_get system lockscreen_scramble_pin_layout 10)"
+expect "lsw_get: user 0's still unset" "" "$(lsw_get system lockscreen_scramble_pin_layout 0)"
+FAKE_LSW=absent
+if lsw_get global trust_restrict_usb 0 >/dev/null; then bad "lsw_get: an absent provider answers"; else ok "lsw_get: an absent provider is no answer"; fi
+expect "lsw_set: an absent provider" absent "$(lsw_set global trust_restrict_usb 1 0 2)"
+FAKE_LSW=ok
+: >"$LSW_CALLS"
+expect "lsw_set: written and read back" set "$(lsw_set global trust_restrict_usb 1 0 2)"
+expect "lsw_set: the calls (read, write, read back)" "GET_global trust_restrict_usb 0|PUT_global trust_restrict_usb 1 0|GET_global trust_restrict_usb 0" "$(lsw_calls)"
+expect "lsw_set: then the same" same "$(lsw_set global trust_restrict_usb 1 0 2)"
+echo "trust_restrict_usb=2" >>"$LSW_STORE/global.0"
+expect "lsw_set: the person's stricter 2 kept" kept "$(lsw_set global trust_restrict_usb 1 0 2)"
+echo "trust_restrict_usb=0" >>"$LSW_STORE/global.0"
+expect "lsw_set: 0 (never) becomes 1" set "$(lsw_set global trust_restrict_usb 1 0 2)"
+FAKE_LSW=stuck
+echo "lockscreen_scramble_pin_layout=0" >"$LSW_STORE/system.11"
+expect "lsw_set: a write that does not hold" failed "$(lsw_set system lockscreen_scramble_pin_layout 1 11)"
+FAKE_LSW=ok
+# The real command lines.
+TB=look_tb
+: >"$LOOK_CALLS"
+FAKE_LOOK_OUT='Result: Bundle[{value=1}]' FAKE_LOOK_RC=0
+expect "lsw_get: the provider's answer" 1 "$(lsw_get system lockscreen_scramble_pin_layout 10)"
+FAKE_LOOK_OUT='Result: Bundle[{value=null}]'
+expect "lsw_get: null is no value" "" "$(lsw_get system lockscreen_scramble_pin_layout 10)"
+FAKE_LOOK_OUT='Result: null'
+if lsw_get system lockscreen_scramble_pin_layout 10 >/dev/null; then bad "lsw_get: 'Result: null' is an answer"; else ok "lsw_get: 'Result: null' is no answer"; fi
+FAKE_LOOK_OUT=''
+lsw_put system lockscreen_scramble_pin_layout 1 10
+expect "lsw: the command lines" "timeout 10 /system/bin/content call --uri content://lineagesettings --method GET_system --arg lockscreen_scramble_pin_layout --extra _user:i:10|timeout 10 /system/bin/content call --uri content://lineagesettings --method GET_system --arg lockscreen_scramble_pin_layout --extra _user:i:10|timeout 10 /system/bin/content call --uri content://lineagesettings --method GET_system --arg lockscreen_scramble_pin_layout --extra _user:i:10|timeout 10 /system/bin/content call --uri content://lineagesettings --method PUT_system --arg lockscreen_scramble_pin_layout --extra value:s:1 --extra _user:i:10" \
+	"$(tr '\n' '|' <"$LOOK_CALLS" | sed 's/|$//')"
+TB=lsw_tb
+# lsw_step, turn by turn (FAKE_USER: the foreground user, look_current_user
+# as faked above).
+lsw_reset
+FAKE_USER=0
+lsw_step 100
+expect "lsw_step: LineageOS: USB restriction once, then user 0's PIN pad" \
+	"GET_global trust_restrict_usb 0|PUT_global trust_restrict_usb 1 0|GET_global trust_restrict_usb 0|GET_system lockscreen_scramble_pin_layout 0|PUT_system lockscreen_scramble_pin_layout 1 0|GET_system lockscreen_scramble_pin_layout 0" "$(lsw_calls)"
+expect "lsw_step: the values stored" "trust_restrict_usb=1 lockscreen_scramble_pin_layout=1" "$(cat "$LSW_STORE/global.0") $(cat "$LSW_STORE/system.0")"
+expect "lsw_step: the turn is marked (the ports are checked again)" 100 "$LSW_TURN"
+if said "lock screen: USB data off while locked (trust_restrict_usb 1) set" && said "lock screen: scrambled PIN pad set for user 0"; then ok "lsw_step: both logged"; else bad "lsw_step: not logged"; fi
+: >"$LSW_CALLS"
+lsw_step 103
+lsw_step 105
+expect "lsw_step: the same user, nothing asked again" "" "$(lsw_calls)"
+FAKE_USER=10
+lsw_step 110
+expect "lsw_step: a new user: its PIN pad only" "GET_system lockscreen_scramble_pin_layout 10|PUT_system lockscreen_scramble_pin_layout 1 10|GET_system lockscreen_scramble_pin_layout 10" "$(lsw_calls)"
+: >"$LSW_CALLS"
+FAKE_USER=0
+lsw_step 115
+expect "lsw_step: back to user 0: read, on already" "GET_system lockscreen_scramble_pin_layout 0" "$(lsw_calls)"
+if said "lock screen: scrambled PIN pad on for user 0 already"; then ok "lsw_step: 'already' logged"; else bad "lsw_step: 'already' not logged"; fi
+# Not LineageOS (the CI's emulator): nothing asked, one line, never again.
+lsw_reset
+FAKE_LINEAGE=0
+lsw_step 100
+lsw_step 200
+lsw_step 300
+expect "lsw_step: not LineageOS: the provider never asked" "" "$(lsw_calls)"
+expect "lsw_step: not LineageOS: one line" 1 "$(grep -c 'lock screen: not LineageOS (no ro.lineage.version); its scrambled PIN pad and USB restriction skipped' "$LOGDIR/module.log")"
+expect "lsw_step: not LineageOS: no turn marked" "" "$LSW_TURN"
+FAKE_LINEAGE=1
+# LineageOS without an answering provider: three tries, 30 s apart, then
+# one line each, and never a failure.
+lsw_reset
+FAKE_LSW=absent
+FAKE_USER=0
+if lsw_step 100; then ok "lsw_step: returns 0 without the provider"; else bad "lsw_step: returns non-zero"; fi
+expect "lsw_step: no provider: tried again 30 s later" 130 "$LSW_NEXT"
+lsw_step 120
+lsw_step 130
+lsw_step 160
+lsw_step 190
+lsw_step 300
+expect "lsw_step: no provider: three tries of each, nothing written" \
+	"GET_global trust_restrict_usb 0|GET_system lockscreen_scramble_pin_layout 0|GET_global trust_restrict_usb 0|GET_system lockscreen_scramble_pin_layout 0|GET_global trust_restrict_usb 0|GET_system lockscreen_scramble_pin_layout 0" "$(lsw_calls)"
+if said "lock screen: trust_restrict_usb could not be set (LineageOS's settings provider (lineagesettings) does not answer; 3 tries); left as it is" &&
+	said "lock screen: the scrambled PIN pad could not be set for user 0 (LineageOS's settings provider (lineagesettings) does not answer; 3 tries); left as it is"; then
+	ok "lsw_step: no provider: logged"
+else
+	bad "lsw_step: no provider: not logged"
+fi
+expect "lsw_step: no provider: logged once each" 2 "$(grep -c 'could not be set' "$LOGDIR/module.log")"
+# The person's 2 (always) kept; a write that does not hold is tried again.
+lsw_reset
+echo "trust_restrict_usb=2" >"$LSW_STORE/global.0"
+lsw_step 100
+expect "lsw_step: 2 kept" "trust_restrict_usb=2" "$(cat "$LSW_STORE/global.0")"
+if said "lock screen: trust_restrict_usb is 2 (USB data always off); kept"; then ok "lsw_step: 'kept' logged"; else bad "lsw_step: 'kept' not logged"; fi
+lsw_reset
+FAKE_LSW=stuck
+lsw_step 100
+lsw_step 130
+lsw_step 160
+if said "lock screen: the scrambled PIN pad could not be set for user 0 (the value did not read back; 3 tries); left as it is"; then ok "lsw_step: a write that does not hold, logged after 3 tries"; else bad "lsw_step: a write that does not hold, not logged"; fi
+# An unreadable foreground user: nothing asked.
+lsw_reset
+for FAKE_USER in '' 'Error: no activity service' -5; do
+	lsw_step 500
+	LSW_NEXT=0
+done
+expect "lsw_step: an unreadable foreground user, nothing asked" "" "$(lsw_calls)"
+TB=$OLD_TB
+
+# --- UI5 part 4: the auto reboot (ar_limit, ar_lock_state, ar_decide, ar_step) ------------
+AR_FILE=$LOGDIR/antumbra-reboot
+rm -f "$AR_FILE"
+expect "ar_limit: no file: 18 hours" 64800 "$(ar_limit)"
+for c in "0 0" "6 21600" "08 28800" "999 3596400" "000 0"; do
+	# shellcheck disable=SC2086 # two words on purpose
+	set -- $c
+	printf '%s\n' "$1" >"$AR_FILE"
+	expect "ar_limit: '$1'" "$2" "$(ar_limit)"
+done
+for v in abc 1000 -1 '6 h' '' 1.5; do
+	printf '%s\n' "$v" >"$AR_FILE"
+	expect "ar_limit: '$v' means the 18 hours" 64800 "$(ar_limit)"
+done
+printf '0\n' >"$AR_FILE"
+FAKE_GATE_OWNER=bad
+expect "ar_limit: a file root does not own alone means the 18 hours" 64800 "$(ar_limit)"
+FAKE_GATE_OWNER=ok
+rm -f "$AR_FILE"
+# ar_lock_state on TrustManagerService's dump (dumpUser's layout).
+TRUST_HEAD='Trust manager state:'
+trust_user() { # ID CURRENT(1|0) LOCKED(0|1)
+	_c=
+	[ "$2" = 1 ] && _c=' (current)'
+	printf ' User "Owner" (id=%s, flags=0xc13)%s: trustState=UNTRUSTED, trustManaged=0, deviceLocked=%s, isActiveUnlockRunning=0, strongAuthRequired=0x0\n   Enabled agents:\n   Events:\n\n' "$1" "$_c" "$3"
+}
+cell_dump() { [ "$1" = trust ] && printf '%s\n' "$FAKE_TRUST"; }
+FAKE_TRUST="$TRUST_HEAD
+$(trust_user 0 1 1)"
+expect "ar_lock_state: the user in front locked" locked "$(ar_lock_state)"
+FAKE_TRUST="$TRUST_HEAD
+$(trust_user 0 1 0)"
+expect "ar_lock_state: the user in front unlocked" unlocked "$(ar_lock_state)"
+FAKE_TRUST="$TRUST_HEAD
+$(trust_user 0 0 1)
+$(trust_user 10 1 0)"
+expect "ar_lock_state: user 0 locked behind user 10 in front, unlocked" unlocked "$(ar_lock_state)"
+FAKE_TRUST="$TRUST_HEAD
+$(trust_user 0 0 0)
+$(trust_user 10 1 1)"
+expect "ar_lock_state: user 10 in front, locked" locked "$(ar_lock_state)"
+FAKE_TRUST="$TRUST_HEAD
+$(trust_user 0 1 1)
+$(trust_user 10 1 1)"
+expect "ar_lock_state: two users 'current': unknown" unknown "$(ar_lock_state)"
+for t in '' 'disabled because the system is in safe mode.' "Can't find service: trust" \
+	"$TRUST_HEAD
+ User \"Owner\" (id=0, flags=0xc13) (current): trustState=UNTRUSTED, deviceLocked=true, x=0"; do
+	FAKE_TRUST=$t
+	expect "ar_lock_state: [$(printf '%s' "$t" | tail -n 1)]: unknown" unknown "$(ar_lock_state)"
+done
+# ar_decide: the pure decision, over the watch's state.
+ar_calm() { # NOW: no call, no callback, nothing in the last 5 minutes, a look just now
+	CL_CALL=0 CL_CBM=0 CELL_LAST='' CELL_EM_AT='' CELL_UNK_AT='' CELL_ECM='' CELL_LOOKED=$1
+}
+ard() { ar_decide "$@" || :; }
+L=64800 S=1000
+ar_calm $((S + L))
+expect "ar_decide: locked for less than the limit" "wait early" "$(ard $((S + L - 1)) locked $S $L)"
+expect "ar_decide: locked for the limit" reboot "$(ard $((S + L)) locked $S $L)"
+expect "ar_decide: locked for longer" reboot "$(ard $((S + L + 5)) locked $S $L)"
+if ar_decide $((S + L - 1)) locked $S $L >/dev/null; then bad "ar_decide: a wait returns 0"; else ok "ar_decide: a wait returns 1"; fi
+expect "ar_decide: unlocked" "wait unlocked" "$(ard $((S + L)) unlocked $S $L)"
+expect "ar_decide: the lock state unknown" "wait unlocked" "$(ard $((S + L)) unknown $S $L)"
+expect "ar_decide: locked but no start" "wait unlocked" "$(ard $((S + L)) locked '' $L)"
+expect "ar_decide: limit 0, never" "wait off" "$(ard 999999 locked 1 0)"
+expect "ar_decide: the clock below the start" "wait clock" "$(ard 999 locked $S 1)"
+expect "ar_decide: no clock" "wait clock" "$(ard 0 locked 0 1)"
+N=$((S + L))
+CL_CALL=1
+expect "ar_decide: in a call" "wait call" "$(ard $N locked $S $L)"
+ar_calm $N
+CL_CBM=1
+expect "ar_decide: emergency callback mode" "wait callback" "$(ard $N locked $S $L)"
+ar_calm $N
+CL_CALL=unknown
+expect "ar_decide: the call state unreadable" "wait unknown" "$(ard $N locked $S $L)"
+ar_calm $N
+CL_CBM=unknown
+expect "ar_decide: callback mode unreadable" "wait unknown" "$(ard $N locked $S $L)"
+ar_calm $N
+CELL_LAST=$((N - 299))
+expect "ar_decide: 299 s after a call" "wait recent" "$(ard $N locked $S $L)"
+CELL_LAST=$((N - 300))
+expect "ar_decide: 300 s after a call" reboot "$(ard $N locked $S $L)"
+ar_calm $N
+CELL_EM_AT=$((N - 400))
+expect "ar_decide: an emergency sign still kept" "wait emergency" "$(ard $N locked $S $L)"
+ar_calm $N
+CELL_UNK_AT=$N
+expect "ar_decide: a doubt still kept" "wait doubt" "$(ard $N locked $S $L)"
+ar_calm $N
+CELL_ECM=true
+expect "ar_decide: ril.cdma.inecmmode true" "wait callback" "$(ard $N locked $S $L)"
+CELL_ECM=false
+expect "ar_decide: ril.cdma.inecmmode false" reboot "$(ard $N locked $S $L)"
+ar_calm $N
+CELL_LOOKED=$((N - 21))
+expect "ar_decide: the last look 21 s old" "wait stale" "$(ard $N locked $S $L)"
+CELL_LOOKED=$((N - 20))
+expect "ar_decide: the last look 20 s old" reboot "$(ard $N locked $S $L)"
+CELL_LOOKED=''
+expect "ar_decide: no look yet" "wait stale" "$(ard $N locked $S $L)"
+CELL_LOOKED=$((N + 5))
+expect "ar_decide: a look after now (the clock went back)" "wait stale" "$(ard $N locked $S $L)"
+# ar_step, turn by turn: FAKE_LOCK the lock state; ar_reboot recorded,
+# with the log's last line at that moment (the reason comes first).
+AR_REBOOTS=$LOGDIR/ar-reboots
+ar_lock_state() { echo "$FAKE_LOCK"; }
+ar_reboot() {
+	tail -n 1 "$LOGDIR/module.log" >>"$AR_REBOOTS"
+	[ "${FAKE_REBOOT_FAIL:-0}" = 0 ]
+}
+ar_reset() {
+	AR_SINCE='' AR_NEXT=0 AR_LIMIT_SEEN='' AR_HELD='' AR_TURN='' FAKE_REBOOT_FAIL=0
+	: >"$AR_REBOOTS"
+	: >"$LOGDIR/module.log"
+	rm -f "$AR_FILE"
+}
+reboots() { grep -c . "$AR_REBOOTS"; }
+arun() { # FROM TO: ar_step every 10 s, a fresh look at every step
+	_a=$1
+	while [ "$_a" -le "$2" ]; do
+		CELL_LOOKED=$_a
+		ar_step "$_a"
+		_a=$((_a + 10))
+	done
+}
+ar_reset
+ar_calm 0
+FAKE_LOCK=locked
+ar_step 1000
+expect "ar_step: the first locked reading starts the time" 1000 "$AR_SINCE"
+expect "ar_step: the limit logged" 1 "$(grep -c 'auto reboot: after 18 hours locked' "$LOGDIR/module.log")"
+expect "ar_step: the turn is marked (the ports are checked again)" 1000 "$AR_TURN"
+expect "ar_step: next reading 10 s later" 1010 "$AR_NEXT"
+arun 1010 1100
+arun $((1000 + 64700)) $((1000 + 64790))
+expect "ar_step: locked for less than 18 hours: no restart" 0 "$(reboots)"
+arun $((1000 + 64800)) $((1000 + 64800))
+expect "ar_step: locked for 18 hours: a restart" 1 "$(reboots)"
+if grep -q -F 'auto reboot: locked for 1080 minutes (limit 18 hours), no call, callback mode or recent call; restarting the phone' "$AR_REBOOTS"; then
+	ok "ar_step: the reason logged before the restart"
+else
+	bad "ar_step: the reason not logged before the restart ($(cat "$AR_REBOOTS"))"
+fi
+ar_step $((1000 + 64810))
+expect "ar_step: nothing more within 5 minutes" 1 "$(reboots)"
+# An unlock, or an unreadable state, starts the time again.
+ar_reset
+FAKE_LOCK=locked
+arun 1000 1100
+arun 39900 40000
+FAKE_LOCK=unlocked
+arun 40010 40010
+expect "ar_step: unlocked: the time cleared" "" "$AR_SINCE"
+FAKE_LOCK=locked
+arun 40020 40100
+arun $((1000 + 64800)) $((1000 + 64800 + 100))
+expect "ar_step: locked again after an unlock: counts from then" "0 40020" "$(reboots) $AR_SINCE"
+FAKE_LOCK=unknown
+arun 200000 200000
+FAKE_LOCK=locked
+arun 200010 200010
+expect "ar_step: an unknown reading starts it again" 200010 "$AR_SINCE"
+FAKE_LOCK=unknown
+AR_SINCE=1
+arun 300000 300100
+arun 399900 400000
+expect "ar_step: unknown for a long time: never a restart" 0 "$(reboots)"
+# The clock below the start: the time starts again.
+ar_reset
+FAKE_LOCK=locked
+AR_SINCE=500000
+arun 1000 1000
+expect "ar_step: the clock went back: the time starts again" "0 1000" "$(reboots) $AR_SINCE"
+# 0 in the file: never, and logged.
+ar_reset
+printf '0\n' >"$AR_FILE"
+FAKE_LOCK=locked
+arun 1000 1100
+arun 399900 400000
+expect "ar_step: 0 hours: never a restart, no lock reading" "0 x" "$(reboots) x$AR_SINCE"
+if said "auto reboot: off"; then ok "ar_step: 'off' logged"; else bad "ar_step: 'off' not logged"; fi
+printf '1\n' >"$AR_FILE"
+arun 400010 400100
+arun 403500 403600
+expect "ar_step: 1 hour, from the change: none a second early" 0 "$(reboots)"
+arun 403610 403610
+expect "ar_step: 1 hour, from the change: a restart" 1 "$(reboots)"
+# A call holds it; logged once; after the call and its 5 minutes, the restart.
+ar_reset
+printf '1\n' >"$AR_FILE"
+FAKE_LOCK=locked
+arun 1000 1100
+arun 4400 4500
+CL_CALL=1
+arun 4600 4700
+expect "ar_step: due during a call: no restart" 0 "$(reboots)"
+expect "ar_step: the wait logged once" 1 "$(grep -c 'auto reboot: due, waits: call' "$LOGDIR/module.log")"
+CL_CALL=0 CELL_LAST=4700
+arun 4710 4990
+expect "ar_step: within 5 minutes after the call: no restart" 0 "$(reboots)"
+if said "auto reboot: due, waits: recent"; then ok "ar_step: the post-call wait logged"; else bad "ar_step: the post-call wait not logged"; fi
+arun 5000 5000
+expect "ar_step: 5 minutes after the call: the restart" 1 "$(reboots)"
+ar_calm 0
+# Emergency callback mode, an emergency sign and a doubt hold it too.
+for h in "CL_CBM=1" "CELL_ECM=true" "CELL_EM_AT=4000" "CELL_UNK_AT=4000"; do
+	ar_reset
+	printf '1\n' >"$AR_FILE"
+	ar_calm 0
+	eval "$h"
+	FAKE_LOCK=locked
+	arun 1000 1100
+	arun 8900 9000
+	expect "ar_step: $h: never a restart" 0 "$(reboots)"
+done
+ar_calm 0
+# A stale call state: the watch is asked for a look, the decision made at
+# the next turn.
+ar_reset
+printf '1\n' >"$AR_FILE"
+FAKE_LOCK=locked
+arun 1000 1100
+arun 4500 4590
+CELL_LOOKED=4000 CELL_LOOK_NEXT=9999
+ar_step 4600
+expect "ar_step: due on a stale call state: no restart" 0 "$(reboots)"
+expect "ar_step: ... the watch asked for a look, decided at the next turn" "0 4600" "$CELL_LOOK_NEXT $AR_NEXT"
+CELL_LOOKED=4602
+ar_step 4602
+expect "ar_step: ... after the look: the restart" 1 "$(reboots)"
+ar_reset
+printf '1\n' >"$AR_FILE"
+FAKE_LOCK=locked
+arun 1000 1100
+arun 4500 4590
+CELL_LOOKED=4000
+ar_step 4600
+ar_step 4602
+ar_step 4612
+ar_step 4622
+expect "ar_step: no look comes: no restart, every 10 s, logged once" "0 4632 1" \
+	"$(reboots) $AR_NEXT $(grep -c 'auto reboot: due, waits: no fresh look at the call state' "$LOGDIR/module.log")"
+# A refused restart is tried again after 5 minutes; ar_step returns 0.
+ar_reset
+printf '1\n' >"$AR_FILE"
+FAKE_LOCK=locked FAKE_REBOOT_FAIL=1
+arun 1000 1100
+arun 4500 4600
+if said "auto reboot: the restart was refused; tried again in 5 minutes"; then ok "ar_step: a refused restart logged"; else bad "ar_step: a refused restart not logged"; fi
+expect "ar_step: ... tried again 5 minutes later" 4900 "$AR_NEXT"
+if ar_step 4900; then ok "ar_step: returns 0"; else bad "ar_step: returns non-zero"; fi
+# The restart is Android's own, and the steps are in service.sh's loop.
+step_check "ar_reboot: svc power reboot" \
+	test -n "$(sed -n '/^ar_reboot() /p' "$MODULE/lib/antumbra.sh" | grep -F '/system/bin/svc power reboot')"
+step_check "ar_lock_state: dumpsys trust, through cell_dump" \
+	test -n "$(sed -n '/^ar_lock_state() {$/,/^}$/p' "$MODULE/lib/antumbra.sh" | grep -F 'cell_dump trust')"
+# shellcheck disable=SC2016 # literal text of service.sh
+step_check "service.sh: lsw_step and ar_step after circ_step, before status_write, then the port check" \
+	test -n "$(sed -n '/circ_step "$NOW"/,/^	status_write$/p' "$MODULE/service.sh" | tr '\n' '|' |
+		grep -F '		lsw_step "$NOW"|		ar_step "$NOW"|		{ [ "$LSW_TURN" = "$NOW" ] || [ "$AR_TURN" = "$NOW" ]; } && ports_check|')"
+step_check "uninstall.sh: removes /data/adb/antumbra-reboot" grep -q 'antumbra-reboot ' "$MODULE/uninstall.sh"
+
 echo "  $fails failed"
 [ "$fails" -eq 0 ]

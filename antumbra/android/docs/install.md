@@ -697,7 +697,8 @@ at the top of the script, `WELCOME_BUILD=testonly`, marked `DECISION D9`;
    mobile data is stored as off for every SIM Android knows, and the
    network stays closed until the Welcome screen's Start. USB (adb) keeps
    working for now: it does not go through the network (it ends in section
-   8).
+   8), but from this start on only while the phone is unlocked (below,
+   "USB while locked").
 4. Check, without root, once Android has started:
 
    ```sh
@@ -709,6 +710,45 @@ at the top of the script, `WELCOME_BUILD=testonly`, marked `DECISION D9`;
    collect the module's log before the next restart (it is kept in RAM):
    `adb exec-out su -c 'cat /data/adb/antumbra/log/module.log' > module.log`
    (Magisk asks on the phone whether to grant the shell root).
+
+**USB while locked (UI5 part 4).** From the restart in step 3 on, the
+module sets LineageOS's own *Restrict USB* to *Allow USB connections
+when unlocked* (`trust_restrict_usb` 1) at every start: while the lock screen shows and
+no cable is connected, USB carries no data, so a cable plugged in then
+charges the phone but gives no adb and no file transfer. What this means
+for the rest of the install, and for any later adb (the testOnly build's
+in section 9, or USB file transfer for a major upgrade):
+
+- Unlock the phone (get past the lock screen, even one without a PIN)
+  **before** you connect the cable. If `adb devices` lists nothing, unlock
+  the phone and run it again; if it still lists nothing, unplug the cable
+  and plug it in again with the phone unlocked.
+- A cable connected while the phone was unlocked keeps working when the
+  screen locks; unplugged while locked, it stops until the next unlock.
+- Charging is never affected, and nothing changes in recovery (sideload).
+- To keep USB data off even while unlocked, choose *Deny USB connections*
+  on LineageOS's Trust page in Settings (*Restrict USB*): the module keeps
+  that choice. *Always allow USB connections* lasts only until the next
+  start: the module sets *Allow USB connections when unlocked* again.
+  LineageOS shows *Restrict USB* only on a phone whose USB HAL can switch
+  USB data off (`hasUsbRestrictor`); if this phone's Trust page has no
+  such item, the setting does nothing here, and USB works as before
+  **[unverified on the phone]**.
+
+The module also switches on LineageOS's *Scramble layout* (the screen
+lock's option, "Scramble PIN layout when unlocking device") for each
+user (with a PIN lock, the digits are in a new order each time), and
+restarts the phone once it has stayed locked for 18 hours, never during a
+call, emergency callback mode or the 5 minutes after a call. To change the
+hours, or switch the restart off with 0, write them as root while adb
+still answers, like the gate below:
+
+```sh
+adb shell "su -c 'echo 0 > /data/adb/antumbra-reboot && chmod 0600 /data/adb/antumbra-reboot'"
+```
+
+No output. Anything but 0 to 999 in it means the 18 hours; the module's
+removal deletes the file.
 
 **Phone mode stays shut until PH3 (WEL8).** As installed, the Welcome
 screen shows *Calls and texts* and *Mobile data, through Tor* as "Not
@@ -1002,8 +1042,9 @@ the boot image, so Magisk and the firewall are gone until Magisk is
 installed again (section 6, with the new build's `boot.img`) in the same
 sitting, before any network is used. With Welcome as device owner, Android's
 adb is off: move `boot.img` and the patched image with USB file transfer
-instead of `adb push` and `adb pull`. The module needs a release made for
-the new Android version.
+instead of `adb push` and `adb pull`, with the phone unlocked before the
+cable goes in (section 7, "USB while locked"). The module needs a release
+made for the new Android version.
 
 **Module updates** are installed by hand from Antumbra's release (section
 7), after checking the SHA-256 and the signature. Magisk never fetches them.

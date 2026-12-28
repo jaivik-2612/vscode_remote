@@ -3704,6 +3704,334 @@ circ_step() {
 	fi
 }
 
+# --- LineageOS's lock-screen switches and the auto reboot (UI5 part 4) -------------------
+#
+# Two security switches LineageOS already has, set by the module as root at
+# every boot (read in LineageOS lineage-24.0: lineage-sdk
+# sdk/src/java/lineageos/providers/LineageSettings.java and
+# packages/LineageSettingsProvider; frameworks_base
+# services/usb/java/com/android/server/usb/UsbDeviceManager.java and
+# packages/SystemUI/src/com/android/keyguard/KeyguardPinViewController.java):
+#   - LineageSettings.System lockscreen_scramble_pin_layout = 1, per user:
+#     the PIN pad's digits in a new order each time it is shown (0 off, 1
+#     on; read by SystemUI for the user in front, so set once per user in
+#     the foreground, each session's throwaway user too). It changes
+#     nothing for a pattern or a password.
+#   - LineageSettings.Global trust_restrict_usb = 1, once per boot: USB data
+#     off while the lock screen shows and no cable is plugged in (0 never,
+#     1 only when locked, 2 always). UsbDeviceManager watches the value and
+#     applies it at once, through the USB HAL's enableUsbDataSignal (1.3 or
+#     later; an older HAL ignores it): charging is not affected. A cable
+#     plugged in while locked carries no data (no adb, no file transfer)
+#     until the phone is unlocked; one plugged in before keeps working. A
+#     value of 2 (the person's own, stricter) is kept.
+# Both are written through LineageSettingsProvider (authority
+# "lineagesettings", in the system process), which takes 'content call'
+# from root: GET_system / PUT_system / GET_global / PUT_global, the key as
+# the call's argument, the value as the extra "value" (a string) and the
+# user as "_user" (an int). Each write is read back. On an Android without
+# LineageOS (no ro.lineage.version: the CI's emulator) nothing is asked and
+# one line is logged; on LineageOS a provider that does not answer is tried
+# three times, 30 seconds apart, then left with one line. Nothing else
+# depends on them. Settings shows both (Security, Trust; the screen lock's
+# options), and the person can change them; the next boot sets them again.
+LSW_URI=content://lineagesettings
+LSW_PIN_KEY=lockscreen_scramble_pin_layout
+LSW_USB_KEY=trust_restrict_usb
+LSW_LINEAGE=  # 1 on LineageOS, 0 elsewhere (empty: not asked yet)
+LSW_OFF=0     # 1 once skipped for the boot (not LineageOS)
+LSW_USB=0     # 1 once trust_restrict_usb was handled (or given up)
+LSW_USER=     # the foreground user last seen
+LSW_DONE=     # the user whose PIN pad was handled
+LSW_TRIES=0   # attempts for LSW_USER
+LSW_NEXT=0    # when to look again (uptime)
+LSW_TURN=     # the turn (NOW) in which the provider was asked
+
+# lsw_get TABLE KEY USER: the value (empty when unset). Returns 1 when the
+# provider gives no answer (absent, not started, or an error).
+lsw_get() {
+	_lwg=$($TB timeout 10 /system/bin/content call --uri "$LSW_URI" --method "GET_$1" --arg "$2" \
+		--extra "_user:i:$3" 2>/dev/null | tr -d '\r')
+	case $_lwg in 'Result: Bundle[{value='*'}]') ;; *) return 1 ;; esac
+	_lwg=${_lwg#'Result: Bundle[{value='}
+	_lwg=${_lwg%'}]'}
+	[ "$_lwg" = null ] && _lwg=
+	printf '%s\n' "$_lwg"
+}
+
+# lsw_put TABLE KEY VALUE USER
+lsw_put() {
+	$TB timeout 10 /system/bin/content call --uri "$LSW_URI" --method "PUT_$1" --arg "$2" \
+		--extra "value:s:$3" --extra "_user:i:$4" >/dev/null 2>&1
+}
+
+# lsw_set TABLE KEY WANT USER [KEEP]: print "same" (WANT already), "kept"
+# (KEEP, a stricter value of the person's, left), "set" (written and read
+# back), "absent" (the provider gives no answer) or "failed" (written but
+# not read back as WANT).
+lsw_set() {
+	if ! _lws_v=$(lsw_get "$1" "$2" "$4"); then
+		echo absent
+		return 0
+	fi
+	if [ "$_lws_v" = "$3" ]; then
+		echo same
+		return 0
+	fi
+	if [ -n "${5-}" ] && [ "$_lws_v" = "$5" ]; then
+		echo kept
+		return 0
+	fi
+	lsw_put "$1" "$2" "$3" "$4"
+	if [ "$(lsw_get "$1" "$2" "$4")" = "$3" ]; then echo set; else echo failed; fi
+}
+
+# lsw_step NOW: every 5 seconds until done: on LineageOS, trust_restrict_usb
+# once per boot and the scrambled PIN pad once per user in the foreground.
+# Sets LSW_TURN when it asked the provider. Always returns 0.
+lsw_step() {
+	[ "$1" -ge "$LSW_NEXT" ] || return 0
+	LSW_NEXT=$(($1 + 5))
+	[ "$LSW_OFF" = 0 ] || return 0
+	if [ -z "$LSW_LINEAGE" ]; then
+		LSW_LINEAGE=0
+		is_lineage && LSW_LINEAGE=1
+	fi
+	if [ "$LSW_LINEAGE" = 0 ]; then
+		LSW_OFF=1
+		log "lock screen: not LineageOS (no ro.lineage.version); its scrambled PIN pad and USB restriction skipped"
+		return 0
+	fi
+	_lw_u=$(look_current_user)
+	look_user_ok "$_lw_u" || return 0
+	[ "$_lw_u" = "$LSW_DONE" ] && [ "$LSW_USB" = 1 ] && return 0
+	if [ "$_lw_u" != "$LSW_USER" ]; then
+		LSW_USER=$_lw_u
+		LSW_TRIES=0
+	fi
+	LSW_TRIES=$((LSW_TRIES + 1))
+	# shellcheck disable=SC2034 # read by service.sh
+	LSW_TURN=$1
+	_lw_left=0
+	_lw_absent=0
+	if [ "$LSW_USB" != 1 ]; then
+		_lw_r=$(lsw_set global "$LSW_USB_KEY" 1 0 2)
+		case $_lw_r in
+		same)
+			LSW_USB=1
+			log "lock screen: USB data off while locked (trust_restrict_usb 1) already"
+			;;
+		set)
+			LSW_USB=1
+			log "lock screen: USB data off while locked (trust_restrict_usb 1) set"
+			;;
+		kept)
+			LSW_USB=1
+			log "lock screen: trust_restrict_usb is 2 (USB data always off); kept"
+			;;
+		absent) _lw_left=1 _lw_absent=1 ;;
+		*) _lw_left=1 ;;
+		esac
+	fi
+	if [ "$_lw_u" != "$LSW_DONE" ]; then
+		_lw_r=$(lsw_set system "$LSW_PIN_KEY" 1 "$_lw_u")
+		case $_lw_r in
+		same)
+			LSW_DONE=$_lw_u
+			log "lock screen: scrambled PIN pad on for user $_lw_u already"
+			;;
+		set)
+			LSW_DONE=$_lw_u
+			log "lock screen: scrambled PIN pad set for user $_lw_u"
+			;;
+		absent) _lw_left=1 _lw_absent=1 ;;
+		*) _lw_left=1 ;;
+		esac
+	fi
+	[ "$_lw_left" = 1 ] || return 0
+	if [ "$LSW_TRIES" -lt 3 ]; then
+		LSW_NEXT=$(($1 + 30))
+		return 0
+	fi
+	if [ "$_lw_absent" = 1 ]; then
+		_lw_why="LineageOS's settings provider (lineagesettings) does not answer"
+	else
+		_lw_why="the value did not read back"
+	fi
+	if [ "$LSW_USB" != 1 ]; then
+		LSW_USB=1
+		log "lock screen: trust_restrict_usb could not be set ($_lw_why; 3 tries); left as it is"
+	fi
+	if [ "$_lw_u" != "$LSW_DONE" ]; then
+		LSW_DONE=$_lw_u
+		log "lock screen: the scrambled PIN pad could not be set for user $_lw_u ($_lw_why; 3 tries); left as it is"
+	fi
+	return 0
+}
+
+# The auto reboot. After the phone has stayed locked for a set time (18
+# hours unless the root-only file /data/adb/antumbra-reboot says otherwise:
+# a whole number of hours, 1 to 999, or 0 for never), the module restarts
+# it, so that a phone left locked, or taken, goes back to the state before
+# the first unlock: the user's keys out of memory, every session gone.
+# "Locked" is the user in front's deviceLocked in TrustManagerService's
+# dump ('dumpsys trust': " User ... (current): trustState=..., deviceLocked=1,
+# ..."; services/core/java/com/android/server/trust/TrustManagerService.java,
+# dumpUser; LineageOS lineage-24.0 and AOSP alike): a secure lock screen
+# that shows and no trust agent or biometric that unlocked it. Read every
+# 10 seconds; the time counts from the first reading that saw it locked,
+# and any reading that is not exactly one locked line (unlocked, no lock
+# screen set, a dump that cannot be read or parsed) starts it again, so an
+# unreadable lock state never reboots. The time is the time since boot
+# (CLOCK_BOOTTIME, deep sleep included), never the wall clock; a time below
+# the start (impossible, but tested) starts it again.
+#
+# Never during a call, emergency callback mode or the 5 minutes after a
+# call, an emergency sign or a doubt (the cell radio's watch: cell_hold,
+# CELL_EM_AT, CELL_UNK_AT, ril.cdma.inecmmode), and never on a call state
+# older than 20 seconds: when the reboot is due the watch is asked for a
+# fresh look first. The reboot is 'svc power reboot' (PowerManager.reboot:
+# Android's own shutdown, which service.sh sees and answers like any other),
+# logged with its reason before it. The file is read like the cell gate
+# (root's, not writable by group or others); anything else in it means the
+# 18 hours.
+AR_FILE=/data/adb/antumbra-reboot
+AR_HOURS=18     # the default
+AR_EVERY=10     # seconds between readings of the lock state
+AR_FRESH=20     # the oldest call state a reboot may rest on (seconds)
+AR_SINCE=       # uptime of the first reading of the current locked stretch (empty: not locked)
+AR_NEXT=0       # when to read again (uptime)
+AR_LIMIT_SEEN=  # the limit last logged
+AR_HELD=        # the reason last logged for a due reboot that waits
+AR_TURN=        # the turn (NOW) in which it asked a system service
+
+# ar_limit: the limit in seconds (0: never).
+ar_limit() {
+	_arl=$AR_HOURS
+	if [ -f "$AR_FILE" ] && [ ! -L "$AR_FILE" ] && cell_gate_owner_ok "$AR_FILE"; then
+		_arl_v=$(read_value "$AR_FILE")
+		case $_arl_v in
+		'' | *[!0-9]* | ????*) ;;
+		*)
+			# Without leading zeros, which $(( )) would read as octal.
+			_arl_v=${_arl_v#"${_arl_v%%[!0]*}"}
+			_arl=${_arl_v:-0}
+			;;
+		esac
+	fi
+	echo $((_arl * 3600))
+}
+
+# ar_lock_state: "locked", "unlocked" or "unknown", for the user in front.
+ar_lock_state() {
+	_als=$(cell_dump trust | grep -F ' (current): trustState=' | sed -n 's/.*, deviceLocked=\([01]\),.*/\1/p')
+	case $_als in
+	1) echo locked ;;
+	0) echo unlocked ;;
+	*) echo unknown ;;
+	esac
+}
+
+# ar_decide NOW LOCK SINCE LIMIT: "reboot", or "wait REASON" and return 1.
+# Pure but for the cell radio's watch state it reads (CL_CALL, CL_CBM,
+# CELL_LAST, CELL_EM_AT, CELL_UNK_AT, CELL_ECM, CELL_LOOKED). In this
+# order: off (LIMIT 0), unlocked (LOCK not exactly "locked", or no SINCE),
+# clock (NOW not after SINCE, or 0), early (less than LIMIT since SINCE),
+# then the holds: cell_hold's (unknown, call, callback, recent), emergency,
+# doubt, callback (the property), stale (no look in the last AR_FRESH
+# seconds).
+ar_decide() {
+	_ad_wait=
+	if [ "$4" -le 0 ]; then
+		_ad_wait=off
+	elif [ "$2" != locked ] || [ -z "$3" ]; then
+		_ad_wait=unlocked
+	elif [ "$1" -le 0 ] || [ "$1" -lt "$3" ]; then
+		_ad_wait=clock
+	elif [ $(($1 - $3)) -lt "$4" ]; then
+		_ad_wait=early
+	elif _ad_h=$(cell_hold "$1"); then
+		_ad_wait=$_ad_h
+	elif [ -n "$CELL_EM_AT" ]; then
+		_ad_wait=emergency
+	elif [ -n "$CELL_UNK_AT" ]; then
+		_ad_wait=doubt
+	elif [ "$(ecbm_value "$CELL_ECM")" != 0 ]; then
+		_ad_wait=callback
+	elif [ -z "$CELL_LOOKED" ] || [ "$1" -lt "$CELL_LOOKED" ] || [ $(($1 - CELL_LOOKED)) -gt "$AR_FRESH" ]; then
+		_ad_wait=stale
+	fi
+	if [ -n "$_ad_wait" ]; then
+		echo "wait $_ad_wait"
+		return 1
+	fi
+	echo reboot
+}
+
+# ar_reboot: Android's own restart.
+ar_reboot() { $TB timeout 20 /system/bin/svc power reboot >/dev/null 2>&1; }
+
+# ar_step NOW: every AR_EVERY seconds the lock state and, once the phone
+# has been locked for the limit, the decision; a reboot that is due but
+# waits for the watch's fresh look is decided again at the next turn.
+# Sets AR_TURN when it asked a system service. Always returns 0.
+ar_step() {
+	[ "$1" -ge "$AR_NEXT" ] || return 0
+	AR_NEXT=$(($1 + AR_EVERY))
+	_as_lim=$(ar_limit)
+	if [ "$_as_lim" != "$AR_LIMIT_SEEN" ]; then
+		AR_LIMIT_SEEN=$_as_lim
+		if [ "$_as_lim" = 0 ]; then
+			log "auto reboot: off"
+		else
+			log "auto reboot: after $((_as_lim / 3600)) hours locked"
+		fi
+	fi
+	if [ "$_as_lim" = 0 ]; then
+		AR_SINCE=
+		return 0
+	fi
+	# shellcheck disable=SC2034 # read by service.sh
+	AR_TURN=$1
+	_as_lock=$(ar_lock_state)
+	if [ "$_as_lock" = locked ]; then
+		if [ -z "$AR_SINCE" ] || [ "$1" -lt "$AR_SINCE" ]; then AR_SINCE=$1; fi
+	else
+		AR_SINCE=
+		AR_HELD=
+	fi
+	_as_d=$(ar_decide "$1" "$_as_lock" "$AR_SINCE" "$_as_lim")
+	case $_as_d in
+	reboot)
+		log "auto reboot: locked for $((($1 - AR_SINCE) / 60)) minutes (limit $((_as_lim / 3600)) hours), no call, callback mode or recent call; restarting the phone"
+		AR_NEXT=$(($1 + 300))
+		ar_reboot || log "auto reboot: the restart was refused; tried again in 5 minutes"
+		;;
+	'wait stale')
+		# Due: the watch is asked for a fresh look, and the decision made
+		# again at the next turn (then every AR_EVERY seconds, logged once,
+		# while no look comes).
+		CELL_LOOK_NEXT=0
+		if [ "$AR_HELD" != stale ] && [ "$AR_HELD" != 'stale call state' ]; then
+			AR_HELD=stale
+			AR_NEXT=$1
+		elif [ "$AR_HELD" = stale ]; then
+			AR_HELD='stale call state'
+			log "auto reboot: due, waits: no fresh look at the call state"
+		fi
+		;;
+	'wait off' | 'wait unlocked' | 'wait clock' | 'wait early') ;;
+	*)
+		_as_d=${_as_d#wait }
+		if [ "$_as_d" != "$AR_HELD" ]; then
+			AR_HELD=$_as_d
+			log "auto reboot: due, waits: $_as_d"
+		fi
+		;;
+	esac
+	return 0
+}
+
 # --- IPv6 off, per interface ----------------------------------------------------------
 
 # ipv6_sweep: switch IPv6 off and router advertisements off on every
