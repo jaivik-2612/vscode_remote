@@ -604,6 +604,10 @@ class DailyTest(unittest.TestCase):
                 self.assertNotIn("org.", words, name)
         self.assertIn("test app", daily.plain_check("welcome_live_list", "ok"))
         self.assertIn("(its data kept)", daily.plain_check("welcome_live_list", "ok"))
+        for name in ("time_first_check", "time_over_tor"):
+            for status in ("ok", "warn"):
+                self.assertNotIn("_", daily.plain_check(name, status), name)
+                self.assertFalse(daily.plain_check(name, status).startswith("Not as expected: "), name)
         self.assertIn("no address or identifier", daily.plain_check("ph3_snapshot", "ok"))
         self.assertIn("each as chosen", daily.plain_check("welcome_location_grants", "ok"))
         # Show my position after Start may leave Location on (WEL9), and says so.

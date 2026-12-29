@@ -269,7 +269,7 @@ mkdir -p "$STAGE/bin" "$STAGE/lib" "$STAGE/etc" "$STAGE/lists" "$STAGE/META-INF/
 for f in customize.sh post-fs-data.sh service.sh uninstall.sh; do
 	cp "$HERE/$f" "$STAGE/$f"
 done
-for f in antumbra.sh torctl.sh settings.conf emu-install.sh; do
+for f in antumbra.sh torctl.sh settings.conf time-sources.conf emu-install.sh; do
 	cp "$HERE/lib/$f" "$STAGE/lib/$f"
 done
 cp "$ANDROID_DIR/ui/lawnchair-prefs.sh" "$STAGE/lib/lawnchair-prefs.sh"

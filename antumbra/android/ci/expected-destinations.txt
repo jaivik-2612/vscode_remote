@@ -30,3 +30,18 @@ target 10.0.2.2:5000
 target 10.0.2.2:49152
 target 127.0.0.1:9052
 target 127.0.0.1:47000
+
+# The module's time over Tor (MOD2, module/lib/time-sources.conf): after
+# each bootstrap, one server of each pool, picked at random (another of
+# the pool if it fails), asked for its Date header over HTTPS (port 443).
+# Every server of the file is listed, since any of them may be picked;
+# tests/test_ci.py checks that the two lists match.
+name www.torproject.org
+name www.eff.org
+name www.mozilla.org
+name www.debian.org
+name www.kernel.org
+name f-droid.org
+name www.wikipedia.org
+name www.openstreetmap.org
+name duckduckgo.com

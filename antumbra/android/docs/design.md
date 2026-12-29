@@ -285,6 +285,101 @@ packages_apps_LineageParts `res/xml/trust_preferences.xml` and
   trust dump has the layout above on the phone's build; and one restart
   with a short limit.
 
+### Time over Tor (MOD2)
+
+Tails sets its clock from the Date headers of HTTPS servers once Tor has
+connected (htpdate), because Tor, TLS and onion services all need a roughly
+correct clock and network time (NTP) would leave outside Tor
+**[verified, Tails' Time_syncing design]**. Antumbra does the same in the
+module, without opening anything:
+
+- **Automatic time stays off.** Welcome, as device owner, keeps
+  `setAutoTimeEnabled(false)` (and automatic time zone off), and the module
+  stores `ntp_server=127.0.0.1`, which the firewall refuses. Nothing of
+  MOD2 switches either back on.
+- **The route: the firewall's, as for any app.** The module runs the fetch
+  as its own uid, 2952, with every capability dropped (`antumbra-run`),
+  never as root, tor's uid (2950, which the firewall lets out without Tor)
+  or the filter's (2951); the program refuses those two itself. For the
+  firewall 2952 is an ordinary uid: its lookups go to the DNS filter
+  (127.0.0.1:5335, and from there to tor's DNSPort), its TCP is redirected
+  into tor's TransPort, everything else is refused, and while the firewall
+  is only armed nothing leaves at all. No SOCKS port (`torrc.in` keeps
+  `SocksPort 0`), no exemption and no rule of its own were needed, so the
+  firewall and tor's configuration are unchanged.
+- **The tool.** Android's toybox has no HTTPS client, so the DNS filter's
+  binary, which the module already ships for both ABIs (static Go, built
+  reproducibly, tested in CI), gained a mode, `antumbra-dnsfilter
+  -timecheck FILE`: one HEAD request for `/` per server, over TLS checked
+  against Android's CA store (`/apex/com.android.conscrypt/cacerts`, then
+  `/system/etc/security/cacerts`) at the clock as it is, never
+  insecure, no redirect followed, no proxy, cookie or user agent; the
+  Date header parsed strictly as an IMF-fixdate (RFC 9110 section 5.6.7;
+  one header, the weekday matching the date, nothing else accepted); one
+  line per pool, "source POOL OFFSET" or "fail POOL KIND", never a host
+  name. It measures; it never sets anything.
+- **The sources** (`module/lib/time-sources.conf`): as in Tails, pools of
+  organisations that do not depend on each other, one server of each pool
+  asked at random (a second of the same pool if the first fails): Internet
+  freedom organisations (Tor Project, EFF, Mozilla), free software projects
+  (Debian, kernel.org, F-Droid), reference and search (Wikipedia,
+  OpenStreetMap, DuckDuckGo). Nothing related to the owner; the DNS
+  filter's list build guards every one of them, and CI expects them.
+- **The rule** (`tc_decide` in the module): the clock is set only when all
+  three pools answered (at least 3), the answers lie within 30 s of each
+  other, their median is more than 60 s from the clock, and the new time is
+  no earlier than an hour before the valid-after time of the consensus tor
+  uses and no later than a day after its valid-until (tor's control port,
+  `GETINFO consensus/valid-after` and `consensus/valid-until`). The
+  consensus is signed by the directory authorities, so the lower bound
+  stops HTTPS servers from moving the clock back before it, which is the
+  replay of an old consensus Tails worries about; the upper bound keeps the
+  clock where tor's own view of time could have been. Anything else
+  (too few answers, disagreement, outside the bounds) leaves the clock as
+  it is and is tried again 10 minutes later, at most 6 times per tor
+  process. Tails takes the median of its three servers; Antumbra also
+  requires them to agree, so one wrong pool stops the change instead of
+  being outvoted.
+- **When, and never during a call.** Once for each tor process, once it is
+  at 100% with its network on over the live firewall, in the background so
+  that the module's loop never waits. Never during a call, emergency
+  callback mode, the 5 minutes after a call, an emergency sign or a doubt
+  kept by the cell radio's watch, or on a call state older than 20 s: the
+  same holds as the auto reboot's (`call_wait`); the measured answers wait
+  (15 minutes at most, or until the clock moves by other means) and are
+  used once nothing holds.
+- **How the clock is set.** `cmd alarm set-time` (AlarmManagerService's
+  shell command; SET_TIME; `SystemClockTime.setTimeAndConfidence`, the
+  same call as Settings' manual time, in android16-release and
+  android17-release alike **[verified, AOSP source]**), so that Android
+  sends its time-changed broadcast. The log gets the size of the correction
+  and the number of pools, never a server's name or answer.
+- **The chicken and the egg.** Tor needs a clock within its consensus's
+  validity, with a margin: it uses a consensus up to 24 hours past its
+  valid-until and refuses one whose valid-after is more than 24 hours
+  ahead (`REASONABLY_LIVE_TIME`; Tails: about ±24 hours with direct
+  connections, only a few hours with obfs4) **[verified, tor's
+  networkstatus.c; Tails' design]**. So tor connects with the clock hours
+  off, and the HTTPS fetch then corrects it. Certificates are checked at
+  the clock as it is: a clock hours ahead is fine (certificates are valid
+  for months), and one hours behind fails only for a certificate issued
+  in those hours, when another server of the pool is tried; Tails instead
+  accepts certificates that are not yet valid, which Antumbra does not do.
+  tor's own reports of clock skew (`STATUS_GENERAL CLOCK_SKEW`, from a
+  relay's NETINFO cell or a directory's Date header) come from one relay
+  each and are not authenticated time, so they are not used to set the
+  clock. A clock more than a day off (a wiped clock at boot, section 10)
+  still keeps tor from connecting; that needs a "fix the clock" step at
+  Welcome, as in Tails, and is not MOD2.
+- **Limits.** The fetch reveals to the servers, through Tor, that someone
+  asked for the time, as Tails' does; the servers see a HEAD request
+  without a user agent, which is rare and could tell these requests apart
+  from browsers. The module's shell arithmetic is 32-bit under mksh, so
+  its date code works until 2038. The emulator shows the whole path (the
+  CI check sets the clock 3 hours ahead and restarts tor); only the phone
+  shows that LineageOS's AlarmManager and Qualcomm's `time_daemon` keep the
+  time that was set.
+
 ## 5. The firewall policy
 
 The rules were derived for Android from scratch. Translating Tails' rules
@@ -352,8 +447,8 @@ that netd does not flush.
 - **L0: Android stays quiet.** Every connection Android makes on its own is
   switched off or sent through Tor: the connectivity check that contacts
   Google (`captive_portal_mode=0`); network time (pointed at `127.0.0.1`,
-  where the firewall refuses it; time checked over Tor after Tor connects, as
-  Tails does, is W5); location assistance (SUPL, XTRA; `assisted_gps_enabled=0`,
+  where the firewall refuses it; the clock is set from HTTPS Date headers
+  fetched through Tor after Tor connects, as Tails does: MOD2, section 4); location assistance (SUPL, XTRA; `assisted_gps_enabled=0`,
   which Welcome reads and never writes: Show my position refuses while it
   is not 0; Android's own PSDS download, armed by the first fix of a boot, is
   system traffic: into Tor, the known hosts refused by name, PH5 and DNS5);
@@ -678,7 +773,8 @@ decision (W18), in the emulator where possible:
   Tor needs a roughly correct clock to connect. `/persist/time` survives a
   wipe, which is a write location that does not forget. Options: keep the
   offset outside /data (it is not secret), or a Tails-style "fix the clock"
-  step at Welcome when Tor fails on clock skew.
+  step at Welcome when Tor fails on clock skew. Once tor has connected, the
+  module corrects the clock over Tor (MOD2, section 4).
 - **Boot time** when every boot is a first boot.
 - **What else survives:** `/metadata`, `/persist`, `misc`, the gatekeeper's
   RPMB records, and the modem's file system (EFS, kept by `rmt_storage`).
@@ -787,7 +883,7 @@ a public repository must never run on pull-request triggers.
 | System records moved to RAM (section 9) | `module/` | W8 |
 | Hidden networks refused; passphrase field without learning, `FLAG_SECURE` | `welcome/` | W10 |
 | Exempt apps: relays and bridges only, fail closed when stale | `firewall/`, helper | chain exists, empty (W9) |
-| Time over Tor | `module/` | W5 |
+| Time over Tor: HTTPS Date headers through Tor after tor connects, set by root when three independent pools agree, never during a call; automatic time off | `module/`, `dnsfilter/` (`-timecheck`) | built (MOD2), with unit tests (the decision, the holds, tor's consensus bounds, the Date parser, the TLS fetch against local servers); CI's `time_first_check` and `time_over_tor` (a clock 3 hours ahead corrected after tor restarts) warn until they have passed once; not on the phone yet |
 | Releases worded "tested on the emulator; LineageOS build X statically checked" | releases | rule in force |
 
 ## 13. Where v0 departs from the design
@@ -826,8 +922,10 @@ These are decisions the parts took, each explained in its README:
   (W9): their tor is redirected into the system tor, and Tor refuses Tor over
   Tor (exits deny re-entry since 0.4.5.5-rc, and clients close such streams
   since 0.4.6.5 **[verified, tor release notes]**).
-- **No time over Tor yet**: network time is off; tor tolerates some hours of
-  error.
+- **Time over Tor (MOD2) only after tor connects**: network time is off;
+  tor tolerates about a day of error, and the module corrects the clock from
+  HTTPS Date headers once tor has connected (section 4). A clock further off
+  keeps tor from connecting until a Welcome step to fix it exists.
 - **Phone mode is gated per phone** (WEL8): Welcome offers calls and texts,
   and mobile data through Tor, only as far as a root-only file allows
   (section 3), which no phone has as installed; the install's PH3 step
@@ -863,6 +961,11 @@ These are decisions the parts took, each explained in its README:
 - Magisk: https://raw.githubusercontent.com/topjohnwu/Magisk/master/docs/guides.md
   (boot scripts), its changelog (v30.7, v31.0) and its CI (`scripts/avd.sh`)
 - Tor over Tor: https://blog.torproject.org/node/1989
+- Time over Tor (MOD2): https://tails.net/contribute/design/Time_syncing/,
+  https://gitlab.torproject.org/tpo/core/tor/-/blob/tor-0.4.9.14/src/feature/nodelist/networkstatus.c
+  (`REASONABLY_LIVE_TIME`, `GETINFO consensus/valid-after`),
+  https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java
+  (`set-time`), RFC 9110 section 5.6.7 (IMF-fixdate)
 - Tor Browser: https://gitlab.torproject.org/tpo/applications/tor-browser/-/issues/43438,
   https://gitlab.torproject.org/tpo/applications/tor-browser/-/issues/17569
 - Connectivity checks outside a VPN: https://mullvad.net/en/blog/2022/10/10/android-leaks-connectivity-check-traffic/

@@ -134,7 +134,9 @@
 #      Android's resolver, plus a control name that must resolve. Then
 #      UI5's Tor page, opened from the status screen's Tor card, with View
 #      circuits open (tor_page, a screenshot; a warning until it has passed
-#      on CI once).
+#      on CI once). Then MOD2's first time check: the module's line in its
+#      log after this bootstrap (time_first_check; the fetch runs inside
+#      the judged window; a warning until it has passed on CI once).
 #  10. Probes with the full rule set, as root and as an app (Welcome's uid,
 #      through run-as): TCP to the emulator host's ports 80, 5000 and 49152
 #      (the capture judges whether a SYN left), to 127.0.0.1:9052, and to
@@ -157,8 +159,15 @@
 #      every interface; the device's addresses; the DNS filter's query log
 #      and tor's STREAM events; logs; for diagnosis, the firewall's packet
 #      counters per rule, conntrack's and the kernel's network counters.
-#      Then the capture inside the guest is stopped and pulled, and the
-#      emulator's capture is stopped.
+#      Then the capture inside the guest is stopped (already by step 13
+#      when it ran) and pulled, and the emulator's capture is stopped.
+#  13. Before the evidence, once tor has bootstrapped: MOD2's acceptance
+#      (time_over_tor, a warning until it has passed on CI once): the
+#      capture inside the guest stopped first (it runs on the device's
+#      clock), the clock set 3 hours ahead, tor killed and restarted by the
+#      module, and the device's clock within 60 s of the host's after the
+#      module's correction; at most 8 minutes, only while less than 45
+#      minutes of the script have passed, the clock put back at the end.
 #
 # Environment:
 #   ANTUMBRA_CI_OUT        report directory (required)
@@ -177,6 +186,8 @@
 #                          (default "doubleclick.net stats.lineageos.org")
 #   ANTUMBRA_CI_CONTROL    a name that must resolve through Tor
 #                          (default check.torproject.org)
+#   ANTUMBRA_CI_TIME_START_BY  step 13 runs only before this many seconds
+#                          of the script (default 2700)
 #   ANTUMBRA_CI_BUILD_MODULE  the module installer (default
 #                          ../module/build-module.sh; another one only for a
 #                          dry run of this script against a fake adb)
@@ -247,6 +258,147 @@ atd_roles() {
 		export ANTUMBRA_CI_NO_ROLE_APPS=1
 		say "aosp_atd: default phone app '${dialer:-none}', default SMS app '${sms:-none}': WEL9's phone state, the carrier checks and MOD10's live list are not judged"
 	fi
+}
+
+# --- MOD2: time over Tor -------------------------------------------------------
+#
+# time_first_check: the module's check after this run's first bootstrap,
+# with the emulator's clock right: its line in the module's log ("checked
+# over Tor ... not changed", or "clock set" if the emulator's clock was
+# more than 60 s off). This one runs inside the judged window: its lookups
+# are in the DNS filter's query log and its connections in tor's STREAM
+# events and the captures, so the leak analysis covers the fetch itself
+# (ci/expected-destinations.txt lists its servers).
+#
+# time_over_tor (MOD2's acceptance): the clock set 3 hours ahead, tor
+# restarted (killed; the module's supervision starts a new tor, which
+# bootstraps again with the wrong clock), and, after tor's 100%, the
+# module's correction: the device's clock must end within 60 s of the
+# host's. 3 hours: tor accepts a clock up to a day off with direct
+# connections (Tails' Time_syncing design; tor's REASONABLY_LIVE_TIME),
+# and every certificate of the servers is valid 3 hours on. It runs last,
+# after the capture inside the guest has stopped: that capture's times
+# are the device's clock, which the leak analyser requires to stay where
+# the clock marker put it (DEVICE_CLOCK_TOLERANCE), and no device_clock
+# reading follows. So the traffic of this part (a new tor's bootstrap and
+# a second fetch) is seen only by the emulator's own capture; the fetch's
+# route is the first check's. Bounded: at most TIME_BUDGET_S, run only
+# while less than TIME_START_BY s of this script have passed (the step's
+# limit is 60 minutes), and the clock put back to the host's at the end
+# whatever happened. Both warnings until they have passed on CI once.
+time_level() { echo warn; }
+TIME_SKEW=10800
+TIME_BUDGET_S=480
+TIME_START_BY=${ANTUMBRA_CI_TIME_START_BY:-2700}
+TIME_LOG=
+# 1 once tor has bootstrapped in this run (time_over_tor runs only then).
+TOR_BOOTSTRAPPED=0
+
+# time_lines: the module log's time lines (no server names: the module
+# never logs them).
+time_lines() { ASH_TIMEOUT=15 ash "grep -F ' time: ' $RT/log/module.log"; }
+
+# time_device_off: the device's clock minus the host's, in whole seconds.
+time_device_off() {
+	local d h
+	d=$(ASH_TIMEOUT=15 ash 'date +%s' | head -n 1)
+	h=$(date +%s)
+	case $d in '' | *[!0-9]*) return 1 ;; esac
+	echo $((d - h))
+}
+
+# time_set_device SECONDS: the device's clock, as root (AlarmManager, else
+# toybox date).
+time_set_device() {
+	ASH_TIMEOUT=20 ash "cmd alarm set-time ${1}000" >/dev/null 2>&1 ||
+		ASH_TIMEOUT=20 ash "date -u $(date -u -d "@$1" +%m%d%H%M%Y.%S)" >/dev/null 2>&1
+}
+
+time_first_check() {
+	local lines end
+	TIME_LOG=$LOGS/$SCEN-time-over-tor.txt
+	# The check starts within seconds of 100% (the tracker test and the
+	# Tor page took a minute or more since) and normally ends in seconds.
+	end=$((SECONDS + 120))
+	while :; do
+		lines=$(time_lines)
+		grep -q -E 'time: (checked over Tor|clock set|not changed)' <<<"$lines" && break
+		[ $SECONDS -lt $end ] || break
+		sleep 10
+	done
+	printf 'after the first bootstrap:\n%s\n' "$lines" >"$TIME_LOG"
+	if grep -q -E 'time: (checked over Tor: [0-9]+ pools agree|clock set (forward|back) by [0-9]+ s over Tor)' <<<"$lines"; then
+		check time_first_check ok "$(grep -E 'time: (checked|clock set)' <<<"$lines" | tail -n 1 | sed 's/^[^ ]* //')"
+	else
+		check time_first_check "$(time_level)" "no time check in the module's log within 2 minutes of the Tor page: $(tail -n 2 <<<"$lines" | tr '\n' ';')"
+	fi
+}
+
+time_over_tor() {
+	local t0=$SECONDS host off n0 b0 pid end lines off2 skew_lines
+	TIME_LOG=${TIME_LOG:-$LOGS/$SCEN-time-over-tor.txt}
+	if [ "$SECONDS" -ge "$TIME_START_BY" ]; then
+		check time_over_tor "$(time_level)" "not run: $((SECONDS / 60)) minutes of the step used (it starts only before $((TIME_START_BY / 60)))"
+		return 0
+	fi
+	# The capture inside the guest stops first (its times are the device's
+	# clock); finish() then finds it stopped.
+	guest_capture_stop
+	n0=$(time_lines | grep -c -F 'time: clock set')
+	b0=$(ASH_TIMEOUT=15 ash "grep -c 'Bootstrapped 100%' $RT/log/tor.log")
+	host=$(date +%s)
+	time_set_device $((host + TIME_SKEW))
+	off=$(time_device_off) || off='?'
+	event time_skewed "device clock $off s from the host's"
+	printf '\nclock set %s s ahead (device minus host: %s s)\n' "$TIME_SKEW" "$off" >>"$TIME_LOG"
+	case $off in
+	'?' | *[!0-9-]*) off=0 ;;
+	esac
+	if [ "$off" -lt $((TIME_SKEW - 60)) ] || [ "$off" -gt $((TIME_SKEW + 60)) ]; then
+		check time_over_tor "$(time_level)" "the emulator's clock could not be set 3 hours ahead (device minus host: $off s)"
+		time_set_device "$(date +%s)"
+		return 0
+	fi
+	pid=$(ASH_TIMEOUT=15 ash "cat $RT/state/module/tor.pid")
+	ASH_TIMEOUT=15 ash "kill $pid" >/dev/null 2>&1
+	event time_tor_restart "tor (pid $pid) stopped with the clock ${TIME_SKEW} s ahead"
+	# A new tor, its 100% and the module's check.
+	end=$((t0 + TIME_BUDGET_S))
+	while [ $SECONDS -lt $end ]; do
+		lines=$(time_lines)
+		# A check that fails is tried again 10 minutes later, past the
+		# budget: only a correction ends the wait early.
+		[ "$(grep -c -F 'time: clock set' <<<"$lines")" -gt "$n0" ] && break
+		sleep 10
+	done
+	off2=$(time_device_off) || off2='?'
+	skew_lines=$(ASH_TIMEOUT=15 ash "grep -c -i -E 'clock (is|skew)|our clock' $RT/log/tor.log")
+	{
+		printf 'after the restart (%s s):\n%s\n' "$((SECONDS - t0))" "$(tail -n 3 <<<"$lines")"
+		printf "tor's 100%% lines: %s before, %s now; tor's clock warnings: %s\n" "$b0" \
+			"$(ASH_TIMEOUT=15 ash "grep -c 'Bootstrapped 100%' $RT/log/tor.log")" "$skew_lines"
+		printf 'device minus host now: %s s\n' "$off2"
+	} >>"$TIME_LOG"
+	event time_checked "device clock $off2 s from the host's"
+	case $off2 in
+	'?' | *[!0-9-]*)
+		check time_over_tor "$(time_level)" "the device's clock could not be read after the check"
+		;;
+	*)
+		if [ "${off2#-}" -le 60 ]; then
+			check time_over_tor ok "clock set ${TIME_SKEW} s ahead, tor restarted and bootstrapped, corrected to ${off2} s from the host's: $(grep -E 'time: clock set' <<<"$lines" | tail -n 1 | sed 's/^[^ ]* //')"
+		else
+			check time_over_tor "$(time_level)" "still $off2 s from the host's after $((SECONDS - t0)) s: $(tail -n 1 <<<"$lines" | sed 's/^[^ ]* //')"
+		fi
+		;;
+	esac
+	# The clock put back whatever happened (the evidence that follows has
+	# its own time stamps).
+	case $off2 in
+	'?' | *[!0-9-]*) time_set_device "$(date +%s)" ;;
+	*) [ "${off2#-}" -le 5 ] || time_set_device "$(date +%s)" ;;
+	esac
+	return 0
 }
 
 # --- Steps -----------------------------------------------------------------------
@@ -1488,10 +1640,12 @@ phone_checks
 welcome_live_list
 ph3_snapshot
 if wait_bootstrap; then
+	TOR_BOOTSTRAPPED=1
 	screenshot status-2-bootstrapped
 	tracker_test
 	screenshot status-3-after-tracker-test
 	tor_page
+	time_first_check
 else
 	screenshot status-2-no-bootstrap
 fi
@@ -1500,3 +1654,7 @@ armed_phase
 os_tour
 # Let tor settle on the reloaded rule set before the evidence is taken.
 sleep 20
+# MOD2's acceptance, last: it stops the capture inside the guest first.
+if [ "$TOR_BOOTSTRAPPED" = 1 ]; then
+	time_over_tor
+fi

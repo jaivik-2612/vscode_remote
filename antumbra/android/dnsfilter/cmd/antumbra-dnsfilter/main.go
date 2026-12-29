@@ -79,6 +79,7 @@ type options struct {
 	debugQueries, allowPrivileged               bool
 	selfTest, showVersion                       bool
 	checkList                                   string
+	timecheck                                   timecheckOptions
 
 	// onReady, if set, is called with the bound addresses once the filter
 	// answers (tests).
@@ -112,6 +113,10 @@ func parseFlags(args []string) (*options, error) {
 	fs.BoolVar(&o.selfTest, "self-test", false, "run a self-test on loopback with a fake upstream, then exit")
 	fs.StringVar(&o.checkList, "check-list", "", "verify a block list file, print its summary, then exit")
 	fs.BoolVar(&o.showVersion, "version", false, "print the version, then exit")
+	fs.StringVar(&o.timecheck.sources, "timecheck", "", "time over Tor: print how far the Date headers of the HTTPS servers in this file (POOL HOST lines) are from the local clock, one server per pool, then exit (run as uid 2952, never as tor's or the filter's)")
+	fs.StringVar(&o.timecheck.dns, "timecheck-dns", defaultListen, "with -timecheck: where name lookups go (UDP; the DNS filter)")
+	fs.StringVar(&o.timecheck.ca, "timecheck-ca", defaultTimecheckCA, "with -timecheck: directories of CA certificates, separated by ':'")
+	fs.DurationVar(&o.timecheck.timeout, "timecheck-timeout", 30*time.Second, "with -timecheck: time allowed for one server (at most 2m)")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -140,6 +145,9 @@ func main() {
 		os.Exit(checkList(o.checkList))
 	case o.selfTest:
 		os.Exit(selfTest(o.lists.paths, o.lists.set))
+	case o.timecheck.sources != "":
+		o.timecheck.allowPrivileged = o.allowPrivileged
+		os.Exit(runTimecheck(o.timecheck, os.Stdout))
 	}
 	sig := make(chan os.Signal, 4)
 	signal.Notify(sig, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)

@@ -5343,5 +5343,292 @@ step_check "service.sh: lsw_step and ar_step after circ_step, before status_writ
 		grep -F '		lsw_step "$NOW"|		ar_step "$NOW"|		{ [ "$LSW_TURN" = "$NOW" ] || [ "$AR_TURN" = "$NOW" ]; } && ports_check|')"
 step_check "uninstall.sh: removes /data/adb/antumbra-reboot" grep -q 'antumbra-reboot ' "$MODULE/uninstall.sh"
 
+# --- MOD2: time over Tor (tc_epoch, tc_parse, tc_median, tc_decide, tc_step) ----------
+# tc_epoch: tor's "YYYY-MM-DD HH:MM:SS" (UTC). Years before 2038 only:
+# mksh's arithmetic is 32-bit.
+for c in "1970-01-01 00:00:00=0" "1999-12-31 23:59:59=946684799" "2000-02-29 00:00:00=951782400" \
+	"2026-01-09 08:09:07=1767946147" "2026-12-29 12:00:00=1798545600"; do
+	expect "tc_epoch: ${c%=*}" "${c#*=}" "$(tc_epoch "${c%=*}")"
+done
+for c in '' '2026-12-29' '2026-12-29T12:00:00' '2026-12-29 12:00:00Z' ' 2026-12-29 12:00:00' \
+	'2026-13-01 00:00:00' '2026-00-10 00:00:00' '2026-02-29 00:00:00' '2100-02-29 00:00:00' \
+	'2026-04-31 00:00:00' '2026-12-00 00:00:00' '2026-12-29 24:00:00' '2026-12-29 12:60:00' \
+	'2026-12-29 12:00:60' '1969-12-31 23:59:59' '2026-1-29 12:00:00' 'abcd-12-29 12:00:00'; do
+	if tc_epoch "$c" >/dev/null; then bad "tc_epoch: '$c' accepted"; else ok "tc_epoch: '$c' refused"; fi
+done
+# tc_parse: the program's lines; the first of each pool; nothing else.
+expect "tc_parse: three pools" "3 0 10800 10799 10801" \
+	"$(printf 'source a 10800\nsource b 10799\nsource c 10801\n' | tc_parse)"
+expect "tc_parse: failures counted, negative offsets" "2 1 -10800 -3" \
+	"$(printf 'source a -10800\nfail b dns\nsource c -3\n' | tc_parse)"
+expect "tc_parse: one line per pool (the first)" "1 0 5" \
+	"$(printf 'source a 5\nsource a 99999\nfail a tls\n' | tc_parse)"
+expect "tc_parse: malformed lines ignored" "1 0 7" \
+	"$(printf 'source a\nsource b 1.5\nsource c 1234567890\nsource D 1\nsource e 1 x\nhello f 1\nsource g --1\nsource h 7\n' | tc_parse)"
+expect "tc_parse: leading zeros and -0" "2 0 8 0" "$(printf 'source a 008\nsource b -0\n' | tc_parse)"
+expect "tc_parse: nothing" "0 0" "$(printf '' | tc_parse)"
+expect "tc_parse: 9 digits at most" "1 0 -123456789" "$(printf 'source a -123456789\n' | tc_parse)"
+expect "tc_median: odd" 5 "$(tc_median 9 5 1)"
+expect "tc_median: even, rounded toward zero" 3 "$(tc_median 1 2 4 9)"
+expect "tc_median: negative" -10800 "$(tc_median -10801 -10800 -10790)"
+# tc_decide, over a calm watch: NOW 5000, the clock at 1798545600, a
+# consensus valid from an hour before the true time to two hours after.
+T=1798545600
+tc_calm() { ar_calm "$@"; }
+tdd() { tc_decide "$@" || :; }
+tc_calm 5000
+VA=$((T - 10800 - 3600)) VU=$((T - 10800 + 7200))
+expect "tc_decide: three pools agree, 3 h ahead" "set -10800 11" "$(tdd 5000 $T $VA $VU -10800 -10795 -10806)"
+expect "tc_decide: three pools agree, 3 h behind" "set 10800 2" "$(tdd 5000 $((T - 21600)) $VA $VU 10800 10799 10801)"
+expect "tc_decide: four pools, the median" "set 100 20" "$(tdd 5000 $((T - 10900)) $VA $VU 90 110 95 105)"
+tc_decide 5000 $T $VA $VU -10800 -10800 -10800 >/dev/null
+expect "tc_decide: set returns 0" 0 $?
+expect "tc_decide: two pools answered" "keep few 2" "$(tdd 5000 $T $VA $VU -10800 -10800)"
+expect "tc_decide: none" "keep few 0" "$(tdd 5000 $T $VA $VU)"
+tc_decide 5000 $T $VA $VU -10800 >/dev/null
+expect "tc_decide: keep returns 1" 1 $?
+expect "tc_decide: the pools disagree" "keep disagree 31" "$(tdd 5000 $T $VA $VU -10800 -10769 -10790)"
+expect "tc_decide: one pool far off" "keep disagree 86400" "$(tdd 5000 $T $VA $VU -10800 -10800 75600)"
+expect "tc_decide: 30 s apart is agreement" "set -10800 30" "$(tdd 5000 $T $VA $VU -10800 -10785 -10815)"
+expect "tc_decide: 60 s off is close enough" "keep close 60 2" "$(tdd 5000 $((T - 10800)) $VA $VU 59 60 61)"
+expect "tc_decide: -60 s too" "keep close -60 0" "$(tdd 5000 $((T - 10800)) $VA $VU -60 -60 -60)"
+expect "tc_decide: 61 s is corrected" "set 61 0" "$(tdd 5000 $((T - 10800 - 61)) $VA $VU 61 61 61)"
+expect "tc_decide: no consensus times" "keep consensus" "$(tdd 5000 $T '' $VU -10800 -10800 -10800)"
+expect "tc_decide: a consensus time not a number" "keep consensus" "$(tdd 5000 $T $VA x -10800 -10800 -10800)"
+expect "tc_decide: no clock" "keep consensus" "$(tdd 5000 '' $VA $VU -10800 -10800 -10800)"
+# The new time against the consensus: no earlier than an hour before its
+# valid-after, no later than a day after its valid-until.
+expect "tc_decide: back to an hour before valid-after" "set -10800 0" "$(tdd 5000 $((VA - 3600 + 10800)) $VA $VU -10800 -10800 -10800)"
+expect "tc_decide: back past it" "keep early -10800" "$(tdd 5000 $((VA - 3601 + 10800)) $VA $VU -10800 -10800 -10800)"
+expect "tc_decide: forward to a day after valid-until" "set 10800 0" "$(tdd 5000 $((VU + 86400 - 10800)) $VA $VU 10800 10800 10800)"
+expect "tc_decide: forward past it" "keep late 10800" "$(tdd 5000 $((VU + 86401 - 10800)) $VA $VU 10800 10800 10800)"
+# The holds: never during a call, callback mode, the 5 minutes after a
+# call, an emergency sign, a doubt, or on a stale call state.
+W="5000 $T $VA $VU -10800 -10800 -10800"
+for h in "CL_CALL=1:call" "CL_CBM=1:callback" "CL_CALL=unknown:unknown" "CELL_LAST=4800:recent" \
+	"CELL_EM_AT=100:emergency" "CELL_UNK_AT=4990:doubt" "CELL_ECM=true:callback" "CELL_LOOKED=4979:stale" \
+	"CELL_LOOKED=:stale" "CELL_LOOKED=5001:stale"; do
+	tc_calm 5000
+	eval "${h%%:*}"
+	# shellcheck disable=SC2086 # the words on purpose
+	expect "tc_decide: ${h%%:*}: wait" "wait ${h#*:}" "$(tdd $W)"
+done
+tc_calm 5000
+CL_CALL=1
+# shellcheck disable=SC2086
+tc_decide $W >/dev/null
+expect "tc_decide: wait returns 2" 2 $?
+# shellcheck disable=SC2086
+expect "tc_decide: nothing to do during a call: no wait" "keep few 1" "$(tdd 5000 $T $VA $VU -10800)"
+tc_calm 5000
+CELL_LAST=4700
+# shellcheck disable=SC2086
+expect "tc_decide: 300 s after a call" "set -10800 0" "$(tdd $W)"
+# ar_decide's holds are call_wait's (the same function).
+step_check "ar_decide and tc_decide: both through call_wait" \
+	test "$(sed -n '/^ar_decide() {$/,/^}$/p;/^tc_decide() {$/,/^}$/p' "$MODULE/lib/antumbra.sh" | grep -c 'call_wait ')" = 2
+# tc_consensus: tor's two answers, read through torctl.
+torctl() { cat >/dev/null; printf '%s' "$FAKE_TORCTL"; }
+FAKE_TORCTL=$(printf '250 OK\r\n250-consensus/valid-after=2026-12-29 11:00:00\r\n250-consensus/valid-until=2026-12-29 14:00:00\r\n250 OK\r\n')
+expect "tc_consensus: both times" "$((T - 3600)) $((T + 7200))" "$(tc_consensus)"
+FAKE_TORCTL=$(printf '250 OK\r\n552 Unrecognized key "consensus/valid-after"\r\n')
+if tc_consensus >/dev/null; then bad "tc_consensus: an unknown key accepted"; else ok "tc_consensus: an unknown key refused"; fi
+FAKE_TORCTL=$(printf '250 OK\r\n551 No consensus available\r\n')
+if tc_consensus >/dev/null; then bad "tc_consensus: no consensus accepted"; else ok "tc_consensus: no consensus refused"; fi
+FAKE_TORCTL=$(printf '250 OK\r\n250-consensus/valid-after=2026-12-29 11:00:00\r\n250-consensus/valid-until=soon\r\n250 OK\r\n')
+if tc_consensus >/dev/null; then bad "tc_consensus: a bad time accepted"; else ok "tc_consensus: a bad time refused"; fi
+# tc_step, turn by turn: the fetch, the clock and Android's set-time faked
+# (FAKE_CLOCK: the clock at uptime 0; it runs with the uptime tc_step is
+# given).
+FAKE_CLOCK=$T
+FAKE_OUT=
+FAKE_SET_FAIL=0
+TC_SETS=$LOGDIR/tc-sets
+tc_clock() { echo $((FAKE_CLOCK + ${_ts_now:-0})); }
+tc_fetch_start() { FETCHES=$((FETCHES + 1)); }
+tc_fetch_done() { [ -n "$FAKE_DONE" ] || return 1; printf '%s\n' "$FAKE_OUT"; FAKE_DONE=; }
+tc_set() { echo "$1" >>"$TC_SETS"; [ "$FAKE_SET_FAIL" = 0 ]; }
+FAKE_TORCTL=$(printf '250 OK\r\n250-consensus/valid-after=2026-12-29 08:00:00\r\n250-consensus/valid-until=2026-12-29 11:00:00\r\n250 OK\r\n')
+tc_reset() {
+	TC_FOR='' TC_N=0 TC_NEXT=0 TC_RUN='' TC_OFFS='' TC_AT='' TC_BASE='' TC_VA='' TC_VU='' TC_HELD='' TC_TURN=''
+	FETCHES=0 FAKE_DONE='' FAKE_SET_FAIL=0
+	: >"$TC_SETS"
+	: >"$LOGDIR/module.log"
+}
+sets() { grep -c . "$TC_SETS"; }
+tc_reset
+tc_calm 100
+FAKE_CLOCK=$((T + 10800))
+tc_step 100 0 4242
+expect "tc_step: tor not ready: no fetch" 0 "$FETCHES"
+tc_step 100 1 ''
+expect "tc_step: no tor process: no fetch" 0 "$FETCHES"
+tc_step 100 1 4242
+expect "tc_step: ready: a fetch" "1 100" "$FETCHES $TC_RUN"
+tc_step 102 1 4242
+expect "tc_step: the fetch running: nothing more" 1 "$FETCHES"
+# The answers: the clock 3 hours ahead.
+FAKE_OUT=$(printf 'source freedom -10800\nsource reference -10801\nsource software -10799\n')
+FAKE_DONE=1
+tc_calm 104
+tc_step 104 1 4242
+expect "tc_step: the fetch done: the clock set back 3 hours" "1 $((T + 104))" "$(sets) $(cat "$TC_SETS")"
+if said "time: clock set back by 10800 s over Tor (3 pools agree within 2 s)"; then ok "tc_step: the correction logged"; else bad "tc_step: the correction not logged ($(cat "$LOGDIR/module.log"))"; fi
+if grep -q -i 'torproject\|debian\|wikipedia\|eff\.org' "$LOGDIR/module.log"; then bad "tc_step: a server named in the log"; else ok "tc_step: no server named in the log"; fi
+expect "tc_step: done for this tor" "4242 x" "$TC_FOR x$TC_OFFS"
+expect "tc_step: the turn is marked (the ports are checked again)" 104 "$TC_TURN"
+FAKE_CLOCK=$T
+tc_step 200 1 4242
+tc_step 3000 1 4242
+expect "tc_step: nothing more for the same tor" "1 1" "$FETCHES $(sets)"
+# A new tor process: checked again; the clock right: not changed.
+tc_step 3002 1 4343
+FAKE_OUT=$(printf 'source freedom 1\nsource reference 0\nfail software tls\nsource x 2\n')
+FAKE_DONE=1
+tc_calm 3004
+tc_step 3004 1 4343
+expect "tc_step: a new tor: checked again, the clock right: not set" "2 1 4343" "$FETCHES $(sets) $TC_FOR"
+if said "time: checked over Tor: 3 pools agree within 2 s, the clock is 1 s off; not changed"; then ok "tc_step: 'not changed' logged"; else bad "tc_step: 'not changed' not logged ($(cat "$LOGDIR/module.log"))"; fi
+# Too few pools: tried again 10 minutes later, given up after 6 tries.
+tc_reset
+FAKE_CLOCK=$((T + 10800))
+n=0 t=1000
+while [ $n -lt 8 ]; do
+	tc_calm $t
+	tc_step $t 1 5000
+	FAKE_OUT=$(printf 'source freedom -10800\nfail reference dns\nfail software connect\n')
+	FAKE_DONE=1
+	tc_step $((t + 2)) 1 5000
+	n=$((n + 1)) t=$((t + 602))
+done
+expect "tc_step: too few pools: 6 tries, never a change" "6 0 5000" "$FETCHES $(sets) $TC_FOR"
+if said "time: not changed: only 1 pools answered (2 failed), 3 needed; tried again in 10 minutes"; then ok "tc_step: too few logged"; else bad "tc_step: too few not logged ($(cat "$LOGDIR/module.log"))"; fi
+if said "given up for this connection after 6 tries"; then ok "tc_step: giving up logged"; else bad "tc_step: giving up not logged"; fi
+# Disagreement: never a change.
+tc_reset
+tc_calm 1000
+tc_step 1000 1 5000
+FAKE_OUT=$(printf 'source freedom -10800\nsource reference 0\nsource software -10800\n')
+FAKE_DONE=1
+tc_step 1002 1 5000
+expect "tc_step: the pools disagree: no change, tried again later" "0 1602" "$(sets) $TC_NEXT"
+if said "time: not changed: the pools disagree by 10800 s"; then ok "tc_step: disagreement logged"; else bad "tc_step: disagreement not logged"; fi
+# A fetch that never ends.
+tc_reset
+tc_step 1000 1 5000
+tc_step 1100 1 5000
+tc_step 1181 1 5000
+expect "tc_step: a fetch that never ends: given up, tried again later" "x 1 1781" "x$TC_RUN $TC_N $TC_NEXT"
+# A call holds the change; after it and its 5 minutes, the clock is set.
+tc_reset
+tc_calm 1000
+tc_step 1000 1 5000
+FAKE_OUT=$(printf 'source freedom -10800\nsource reference -10800\nsource software -10800\n')
+FAKE_DONE=1
+CL_CALL=1
+tc_step 1002 1 5000
+tc_calm 1012
+CL_CALL=1
+tc_step 1012 1 5000
+expect "tc_step: during a call: no change, the offsets kept" "0 -10800 -10800 -10800" "$(sets) $TC_OFFS"
+expect "tc_step: ... the wait logged once" 1 "$(grep -c 'time: a correction of -10800 s waits: a call is ringing' "$LOGDIR/module.log")"
+CL_CALL=0 CELL_LAST=1100 CELL_LOOKED=1200
+tc_step 1200 1 5000
+expect "tc_step: within 5 minutes after the call: no change" 0 "$(sets)"
+CELL_LOOKED=1400
+tc_step 1400 1 5000
+expect "tc_step: 5 minutes after the call: the clock set" "1 $((T + 1400))" "$(sets) $(cat "$TC_SETS")"
+# Emergency callback mode and an emergency sign hold it too.
+for h in "CL_CBM=1" "CELL_ECM=true" "CELL_EM_AT=900" "CELL_UNK_AT=900"; do
+	tc_reset
+	tc_calm 1000
+	eval "$h"
+	tc_step 1000 1 5000
+	FAKE_DONE=1
+	tc_step 1002 1 5000
+	CELL_LOOKED=1500
+	tc_step 1500 1 5000
+	expect "tc_step: $h: no change" 0 "$(sets)"
+done
+# A stale call state: the watch asked for a fresh look.
+tc_reset
+tc_calm 1000
+tc_step 1000 1 5000
+FAKE_DONE=1
+CELL_LOOKED=900 CELL_LOOK_NEXT=9999
+tc_step 1002 1 5000
+expect "tc_step: a stale call state: no change, a look asked for" "0 0" "$(sets) $CELL_LOOK_NEXT"
+CELL_LOOKED=1004
+tc_step 1004 1 5000
+expect "tc_step: after the look: the clock set" 1 "$(sets)"
+# Offsets kept too long (a long call) or the clock moved since: measured
+# again.
+tc_reset
+tc_calm 1000
+tc_step 1000 1 5000
+FAKE_DONE=1
+CL_CALL=1
+tc_step 1002 1 5000
+CELL_LOOKED=1903
+tc_step 1903 1 5000
+expect "tc_step: offsets 15 minutes old: dropped" "x" "x$TC_OFFS"
+tc_step 1905 1 5000
+expect "tc_step: ... measured again" 2 "$FETCHES"
+tc_reset
+tc_calm 1000
+tc_step 1000 1 5000
+FAKE_DONE=1
+CL_CALL=1
+tc_step 1002 1 5000
+FAKE_CLOCK=$((FAKE_CLOCK + 100))
+CELL_LOOKED=1010
+tc_step 1010 1 5000
+expect "tc_step: the clock moved since the measurement: dropped" "0 x" "$(sets) x$TC_OFFS"
+FAKE_CLOCK=$((T + 10800))
+# Android refuses: tried again later.
+tc_reset
+tc_calm 1000
+tc_step 1000 1 5000
+FAKE_DONE=1
+FAKE_SET_FAIL=1
+tc_step 1002 1 5000
+if said "time: not changed: Android refused to set the clock"; then ok "tc_step: a refused set logged"; else bad "tc_step: a refused set not logged"; fi
+expect "tc_step: ... tried again later" "1 1602 x" "$TC_N $TC_NEXT x$TC_FOR"
+# The consensus's bounds: sources that would put the clock a day back
+# (before tor's consensus) are refused.
+tc_reset
+tc_calm 1000
+tc_step 1000 1 5000
+FAKE_OUT=$(printf 'source freedom -97200\nsource reference -97200\nsource software -97200\n')
+FAKE_DONE=1
+tc_step 1002 1 5000
+if said "would put the clock before tor's consensus"; then ok "tc_step: a correction before the consensus refused"; else bad "tc_step: a correction before the consensus not refused ($(cat "$LOGDIR/module.log"))"; fi
+expect "tc_step: ... no change" 0 "$(sets)"
+FAKE_TORCTL=$(printf '250 OK\r\n551 No consensus available\r\n')
+tc_reset
+tc_calm 1000
+tc_step 1000 1 5000
+FAKE_OUT=$(printf 'source freedom -10800\nsource reference -10800\nsource software -10800\n')
+FAKE_DONE=1
+tc_step 1002 1 5000
+expect "tc_step: tor's consensus unreadable: no change" 0 "$(sets)"
+if tc_step 1004 1 5000; then ok "tc_step: returns 0"; else bad "tc_step: returns non-zero"; fi
+# The real pieces: AlarmManager's set-time in milliseconds; the fetch as
+# uid 2952 with the module's source file; the step in service.sh's loop.
+# shellcheck disable=SC2016 # literal text of lib/antumbra.sh
+step_check "tc_set: cmd alarm set-time, in milliseconds" \
+	test -n "$(sed -n '/^tc_set() /p' "$MODULE/lib/antumbra.sh" | grep -F '/system/bin/cmd alarm set-time "${1}000"')"
+# shellcheck disable=SC2016 # literal text of lib/antumbra.sh
+step_check "tc_fetch_start: antumbra-dnsfilter -timecheck as TIME_UID (2952), never tor's or the filter's" \
+	test "$TIME_UID:$(sed -n '/^tc_fetch_start() {$/,/^}$/p' "$MODULE/lib/antumbra.sh" | grep -c -F -e 'antumbra-run" -u "$TIME_UID" -g "$TIME_UID" -G "$INET_GID" --' -e '"$BIN/antumbra-dnsfilter" -timecheck "$TC_SOURCES"')" = 2952:2
+step_check "the source file is in the module and has three pools" \
+	test "$(sed -n 's/^\([a-z0-9_-]*\) [a-z0-9.-]*$/\1/p' "$MODULE/lib/time-sources.conf" | sort -u | grep -c .)" -ge 3
+step_check "build-module.sh ships lib/time-sources.conf" grep -q 'time-sources.conf' "$MODULE/build-module.sh"
+# shellcheck disable=SC2016 # literal text of service.sh
+step_check "service.sh: tc_step after ar_step, before status_write, ready only at 100% over the live firewall" \
+	test -n "$(sed -n '/		ar_step "$NOW"/,/^	status_write$/p' "$MODULE/service.sh" | tr '\n' '|' |
+		grep -F '[ "$S_TOR_NETWORK" = enabled ] && [ "${S_TOR_BOOTSTRAP:-0}" = 100 ] && [ "$S_FW_STATE" = live ] && _tc_ready=1|		tc_step "$NOW" "$_tc_ready" "$(read_value "$PRIV/tor.pid")"|		[ "$TC_TURN" != "$NOW" ] || ports_check|')"
+step_check "settings.conf: network time still to 127.0.0.1" grep -qx 'ntp_server=127.0.0.1' "$MODULE/lib/settings.conf"
+
 echo "  $fails failed"
 [ "$fails" -eq 0 ]

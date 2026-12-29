@@ -52,7 +52,11 @@
 #      user; and the auto reboot: a restart once the phone has stayed
 #      locked for 18 hours (/data/adb/antumbra-reboot: other hours, or 0
 #      for never), never during a call, callback mode or the 5 minutes
-#      after a call;
+#      after a call; and, once tor has connected, the time over Tor (MOD2):
+#      the Date headers of HTTPS servers from independent pools, fetched
+#      through Tor as uid 2952, and the clock set through AlarmManager
+#      only when they agree, never during a call, callback mode or the 5
+#      minutes after a call (automatic time stays off);
 #   7. wait for the Welcome screen's Start (started=1 in its provider, and
 #      Welcome the device owner): offline keeps tor's network off; direct
 #      and bridges set the bridges, if any, and DisableNetwork 0 over tor's
@@ -767,6 +771,22 @@ while :; do
 		lsw_step "$NOW"
 		ar_step "$NOW"
 		{ [ "$LSW_TURN" = "$NOW" ] || [ "$AR_TURN" = "$NOW" ]; } && ports_check
+	fi
+
+	# 8g. Time over Tor (MOD2; lib/antumbra.sh, "Time over Tor"): once tor
+	# has reached 100% with its network on over the live firewall, once per
+	# tor process, the Date headers of one HTTPS server per pool in
+	# lib/time-sources.conf, fetched through Tor in the background as uid
+	# 2952; the clock set through AlarmManager only when every pool
+	# answered, the answers agree within 30 s, they are more than 60 s from
+	# the clock and within the bounds of tor's consensus, and never during
+	# a call, callback mode or the 5 minutes after a call. Automatic time
+	# stays off. A turn that asked tor or Android checks the ports again.
+	if [ "$SETTINGS_DONE" = 1 ] && [ "$SHUTDOWN_DONE" = 0 ]; then
+		_tc_ready=0
+		[ "$S_TOR_NETWORK" = enabled ] && [ "${S_TOR_BOOTSTRAP:-0}" = 100 ] && [ "$S_FW_STATE" = live ] && _tc_ready=1
+		tc_step "$NOW" "$_tc_ready" "$(read_value "$PRIV/tor.pid")"
+		[ "$TC_TURN" != "$NOW" ] || ports_check
 	fi
 
 	S_NOW_PROBLEM=$P_PORTS

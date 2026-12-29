@@ -14,13 +14,14 @@ executable that needs nothing from Android.
 
 | File | What it is |
 |---|---|
-| `cmd/antumbra-dnsfilter/` | The filter (`main.go`), its privilege checks and its `-self-test`. |
+| `cmd/antumbra-dnsfilter/` | The filter (`main.go`), its privilege checks, its `-self-test` and the module's time check (`-timecheck`, `timecheck.go`). |
 | `cmd/listc/` | The list compiler: merges the sources into one block list. Runs in CI only. |
 | `internal/dnsfilter/` | Query policy, the upstream (tor) exchange, the UDP/TCP listeners, rate limits. |
 | `internal/blocklist/` | The block-list file format: reading, checking, writing, matching. |
 | `internal/listc/` | Source formats, `sources.conf`, merging and reduction. |
 | `internal/status/` | The status page on `127.0.0.1:5380`. |
 | `internal/fakedns/` | A stand-in for tor's DNSPort, for the tests and the self-test. |
+| `internal/timecheck/` | Time over Tor (MOD2): the strict HTTP Date parser, the module's source file, one verified HTTPS HEAD per pool. |
 | `lists/sources.conf` | Where the lists come from (pinned URLs), exclusions, guards. |
 | `lists/antumbra-extra.txt` | Antumbra's own block list (LineageOS, Qualcomm, OnePlus endpoints, Google's ad domains). |
 | `lists/allow.txt`, `lists/exodus-exclude.txt` | The allowlist, and the Exodus exclusions (Exodus is off for now). |
@@ -183,8 +184,28 @@ there is one, else the copy shipped in the module.
 | `-self-test` | | check the filter on loopback with a fake tor, then exit |
 | `-check-list FILE` | | verify a list and print its summary, then exit |
 | `-version` | | print the version, then exit |
+| `-timecheck FILE` | | time over Tor (MOD2): print how far one server per pool of FILE (`POOL HOST` lines) is from the local clock, then exit; see below |
+| `-timecheck-dns` | `127.0.0.1:5335` | with `-timecheck`: where lookups go (UDP; the filter) |
+| `-timecheck-ca` | `/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts` | with `-timecheck`: CA directories |
+| `-timecheck-timeout` | `30s` | with `-timecheck`: time for one server (at most 2m) |
 
 Signals: `SIGHUP` reloads the list; `SIGINT` and `SIGTERM` stop the filter.
+
+`-timecheck` is not the filter: it is the module's time over Tor (MOD2;
+`module/README.md`, "Time over Tor"), kept in this binary because the
+module already ships it for both ABIs. The module runs it as uid 2952 with
+every capability dropped, so that the firewall sends its lookups to the
+filter and its connections into tor's TransPort; it refuses to run as
+tor's uid (2950, whose traffic leaves without Tor) or the filter's (2951),
+even with `-insecure-allow-privileged`, and as root or with capabilities
+without it. For each pool it asks one server, in a random order (a second
+if the first fails): a HEAD request for `/` over TLS verified against the
+CA directories (never insecure; no proxy, redirect, cookie or user agent),
+and reads exactly one Date header, which must be an IMF-fixdate (RFC 9110
+section 5.6.7) with the right weekday. It prints `source POOL OFFSET`
+(seconds to add to the local clock) or `fail POOL KIND` (`dns`,
+`connect`, `tls`, `http`, `date`), never a host name, and never sets
+anything.
 
 `-debug-log-queries` is for the CI emulator, where the leak test lists
 every name the system looked up. Never on the phone: it writes every name

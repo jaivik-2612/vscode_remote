@@ -1109,6 +1109,23 @@ class DestinationsTest(TempDir):
         with self.assertRaises(ValueError):
             la.load_expected_destinations(self.write("bad", "target 1.2.3.4\n"))
 
+    def test_time_sources_expected(self):
+        # MOD2: every server the module may ask for the time is an expected
+        # name of the real list, and the real list names no other time
+        # server than the module's file.
+        root = os.path.dirname(CI)
+        with open(os.path.join(root, "module", "lib", "time-sources.conf")) as f:
+            hosts = {l.split()[1] for l in f if l.strip() and not l.startswith("#")}
+        self.assertGreaterEqual(len(hosts), 6)
+        exp = la.load_expected_destinations(os.path.join(CI, "expected-destinations.txt"))
+        for h in hosts:
+            self.assertTrue(la.name_expected(h, exp["name"]), h)
+        with open(os.path.join(CI, "expected-destinations.txt")) as f:
+            text = f.read()
+        block = text[text.index("time over Tor (MOD2"):]
+        listed = {l.split()[1] for l in block.splitlines() if l.startswith("name ")}
+        self.assertEqual(listed, hosts)
+
     def test_learning(self):
         _, a = self.run_it("learning")
         self.assertEqual(a["verdict"], "pass", a["verdict_reasons"])

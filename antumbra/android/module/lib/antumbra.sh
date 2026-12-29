@@ -3932,14 +3932,39 @@ ar_lock_state() {
 	esac
 }
 
+# call_wait NOW FRESH: print why a step that must never happen during or
+# soon after a call (the auto reboot, a change of the clock) waits, and
+# return 0; return 1 when nothing holds it. Reads the cell radio's watch
+# state (CL_CALL, CL_CBM, CELL_LAST, CELL_EM_AT, CELL_UNK_AT, CELL_ECM,
+# CELL_LOOKED). In this order: cell_hold's (unknown, call, callback,
+# recent), emergency (an emergency sign still kept), doubt, callback (the
+# property ril.cdma.inecmmode), stale (no look at the call state in the
+# last FRESH seconds, or one after NOW).
+call_wait() {
+	if _cw_h=$(cell_hold "$1"); then
+		echo "$_cw_h"
+	elif [ -n "$CELL_EM_AT" ]; then
+		echo emergency
+	elif [ -n "$CELL_UNK_AT" ]; then
+		echo doubt
+	elif [ "$(ecbm_value "$CELL_ECM")" != 0 ]; then
+		echo callback
+	elif [ -z "$CELL_LOOKED" ] || [ "$1" -lt "$CELL_LOOKED" ] || [ $(($1 - CELL_LOOKED)) -gt "$2" ]; then
+		echo stale
+	else
+		return 1
+	fi
+	return 0
+}
+
 # ar_decide NOW LOCK SINCE LIMIT: "reboot", or "wait REASON" and return 1.
 # Pure but for the cell radio's watch state it reads (CL_CALL, CL_CBM,
 # CELL_LAST, CELL_EM_AT, CELL_UNK_AT, CELL_ECM, CELL_LOOKED). In this
 # order: off (LIMIT 0), unlocked (LOCK not exactly "locked", or no SINCE),
 # clock (NOW not after SINCE, or 0), early (less than LIMIT since SINCE),
-# then the holds: cell_hold's (unknown, call, callback, recent), emergency,
-# doubt, callback (the property), stale (no look in the last AR_FRESH
-# seconds).
+# then call_wait's holds: cell_hold's (unknown, call, callback, recent),
+# emergency, doubt, callback (the property), stale (no look in the last
+# AR_FRESH seconds).
 ar_decide() {
 	_ad_wait=
 	if [ "$4" -le 0 ]; then
@@ -3950,16 +3975,8 @@ ar_decide() {
 		_ad_wait=clock
 	elif [ $(($1 - $3)) -lt "$4" ]; then
 		_ad_wait=early
-	elif _ad_h=$(cell_hold "$1"); then
+	elif _ad_h=$(call_wait "$1" "$AR_FRESH"); then
 		_ad_wait=$_ad_h
-	elif [ -n "$CELL_EM_AT" ]; then
-		_ad_wait=emergency
-	elif [ -n "$CELL_UNK_AT" ]; then
-		_ad_wait=doubt
-	elif [ "$(ecbm_value "$CELL_ECM")" != 0 ]; then
-		_ad_wait=callback
-	elif [ -z "$CELL_LOOKED" ] || [ "$1" -lt "$CELL_LOOKED" ] || [ $(($1 - CELL_LOOKED)) -gt "$AR_FRESH" ]; then
-		_ad_wait=stale
 	fi
 	if [ -n "$_ad_wait" ]; then
 		echo "wait $_ad_wait"
@@ -4028,6 +4045,390 @@ ar_step() {
 			log "auto reboot: due, waits: $_as_d"
 		fi
 		;;
+	esac
+	return 0
+}
+
+# --- Time over Tor (MOD2) ----------------------------------------------------------
+#
+# As Tails does (htpdate; docs/design.md, section 6): once tor has
+# connected, the time from the Date headers of HTTPS servers fetched
+# through Tor, and the clock set by root when they agree. Android's
+# automatic time stays off (Welcome's device-owner policy,
+# setAutoTimeEnabled(false), and ntp_server=127.0.0.1 in settings.conf);
+# nothing here switches it on.
+#
+# The route. The fetch is antumbra-dnsfilter -timecheck, run as its own
+# uid, TIME_UID (2952), with every capability dropped (antumbra-run), not
+# as root and never as tor's uid (2950, which the firewall lets out
+# without Tor) or the filter's (2951); the program refuses both. For the
+# firewall 2952 is like any app: its name lookups go to the DNS filter
+# (and from there to tor's DNSPort), its TCP is redirected into tor's
+# TransPort, everything else is refused, and while the firewall is armed
+# nothing at all leaves. No SOCKS port, no exemption, no rule of its own.
+#
+# The servers are in lib/time-sources.conf, in pools of organisations
+# that do not depend on each other; one server of each pool is asked, at
+# random (another of the pool if it fails), with a HEAD request over TLS
+# checked against Android's CA store at the clock as it is. The program
+# prints one line per pool, "source POOL OFFSET" (seconds to add to the
+# clock) or "fail POOL KIND", never a host name.
+#
+# The rule (tc_decide): at least TC_MIN pools answered, the answers no more
+# than TC_AGREE seconds apart, their median more than TC_STEP seconds from
+# the clock, and the new time no earlier than TC_PAST before the valid-after
+# time of the consensus tor uses (signed by the directory authorities, so
+# no HTTPS server can push the clock back before it: Tails' replay
+# concern) and no later than TC_FUTURE after its valid-until (tor would
+# not have connected with a clock that far behind). Otherwise the clock is
+# not touched. Never during a call, emergency callback mode or the 5
+# minutes after a call, an emergency sign or a doubt, or on a call state
+# older than TC_FRESH seconds (call_wait, as for the auto reboot). The
+# clock is set through AlarmManager ('cmd alarm set-time', which sets the
+# kernel's clock and tells Android, as Settings does), never by touching
+# the time zone.
+#
+# When: once for each tor process, once it has reached 100% with its
+# network on; a check that failed or was refused is tried again after
+# TC_RETRY seconds, at most TC_TRIES times for that tor. The fetch runs in
+# the background (up to TC_TIMEOUT seconds), so the loop never waits for
+# it. The log gets the size of the correction and the number of pools,
+# never a server's name or answer.
+TIME_UID=2952
+TC_SOURCES=$MODDIR/lib/time-sources.conf
+TC_MIN=3
+TC_AGREE=30
+TC_STEP=60
+TC_PAST=3600
+TC_FUTURE=86400
+TC_FRESH=20
+TC_RETRY=600
+TC_TRIES=6
+TC_KEEP=900     # measured offsets are used for at most this long (seconds)
+TC_TIMEOUT=150  # the whole fetch
+TC_FOR=         # the tor process (pid) the check is done for
+TC_N=0          # failed or refused checks for the current tor process
+TC_NEXT=0       # no new fetch before (uptime)
+TC_RUN=         # uptime at which the running fetch started (empty: none)
+TC_OFFS=        # the offsets measured (empty: none)
+TC_NFAIL=0      # pools that did not answer
+TC_AT=          # uptime of the measurement
+TC_BASE=        # the clock minus the uptime at the measurement
+TC_VA=          # the consensus's valid-after and valid-until (seconds)
+TC_VU=
+TC_HELD=        # the wait last logged
+TC_TURN=        # the turn (NOW) in which it asked tor or Android
+
+# tc_epoch "YYYY-MM-DD HH:MM:SS": the seconds since 1970 of that UTC time
+# (the form tor's control port gives). Returns 1 for anything else, a date
+# that does not exist or a year before 1970.
+tc_epoch() {
+	case $1 in
+	[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' '[0-9][0-9]:[0-9][0-9]:[0-9][0-9]) ;;
+	*) return 1 ;;
+	esac
+	_te_y=${1%%-*}
+	_te_m=${1#*-}
+	_te_m=${_te_m%%-*}
+	_te_d=${1#*-*-}
+	_te_d=${_te_d%% *}
+	_te_t=${1#* }
+	_te_H=${_te_t%%:*}
+	_te_M=${_te_t#*:}
+	_te_M=${_te_M%%:*}
+	_te_S=${_te_t##*:}
+	# Without leading zeros, which $(( )) would read as octal.
+	_te_m=${_te_m#0} _te_d=${_te_d#0} _te_H=${_te_H#0} _te_M=${_te_M#0} _te_S=${_te_S#0}
+	[ "$_te_y" -ge 1970 ] && [ "$_te_m" -ge 1 ] && [ "$_te_m" -le 12 ] && [ "$_te_d" -ge 1 ] &&
+		[ "$_te_H" -le 23 ] && [ "$_te_M" -le 59 ] && [ "$_te_S" -le 59 ] || return 1
+	case $_te_m in
+	4 | 6 | 9 | 11) _te_dim=30 ;;
+	2)
+		if [ $((_te_y % 4)) = 0 ] && { [ $((_te_y % 100)) != 0 ] || [ $((_te_y % 400)) = 0 ]; }; then
+			_te_dim=29
+		else
+			_te_dim=28
+		fi
+		;;
+	*) _te_dim=31 ;;
+	esac
+	[ "$_te_d" -le "$_te_dim" ] || return 1
+	# Days since 1970 (Howard Hinnant's days_from_civil, years from March).
+	if [ "$_te_m" -le 2 ]; then _te_y=$((_te_y - 1)) _te_mp=$((_te_m + 9)); else _te_mp=$((_te_m - 3)); fi
+	_te_era=$((_te_y / 400))
+	_te_yoe=$((_te_y - _te_era * 400))
+	_te_doe=$((_te_yoe * 365 + _te_yoe / 4 - _te_yoe / 100 + (153 * _te_mp + 2) / 5 + _te_d - 1))
+	echo $(((_te_era * 146097 + _te_doe - 719468) * 86400 + _te_H * 3600 + _te_M * 60 + _te_S))
+}
+
+# tc_parse: the program's output on standard input; prints "NOK NFAIL
+# OFFSET..." (the offsets of the pools that answered, the first line of
+# each pool only). A line that is not exactly "source POOL OFFSET" or
+# "fail POOL KIND" is ignored, and so is an offset that is not an integer
+# of at most 9 digits (mksh's arithmetic is 32-bit).
+tc_parse() {
+	_tp_offs=''
+	_tp_pools=' '
+	_tp_ok=0
+	_tp_fail=0
+	while read -r _tp_k _tp_p _tp_v _tp_x; do
+		if [ -n "$_tp_x" ] || [ -z "$_tp_v" ]; then continue; fi
+		case $_tp_p in '' | *[!a-z0-9_-]*) continue ;; esac
+		case $_tp_pools in *" $_tp_p "*) continue ;; esac
+		case $_tp_k in
+		source)
+			_tp_n=${_tp_v#-}
+			case $_tp_n in '' | *[!0-9]* | ??????????*) continue ;; esac
+			# Without leading zeros (octal), and -0 as 0.
+			_tp_n=${_tp_n#"${_tp_n%%[!0]*}"}
+			if [ -z "$_tp_n" ]; then _tp_v=0; elif [ "$_tp_v" != "${_tp_v#-}" ]; then _tp_v=-$_tp_n; else _tp_v=$_tp_n; fi
+			_tp_offs="$_tp_offs $_tp_v"
+			_tp_ok=$((_tp_ok + 1))
+			;;
+		fail) _tp_fail=$((_tp_fail + 1)) ;;
+		*) continue ;;
+		esac
+		_tp_pools="$_tp_pools$_tp_p "
+	done
+	echo "$_tp_ok $_tp_fail$_tp_offs"
+}
+
+# tc_median OFFSET...: the median (of two middle values, their mean,
+# rounded toward zero).
+tc_median() {
+	_tm_n=$#
+	_tm_s=$(printf '%s\n' "$@" | sort -n)
+	_tm_a=$(printf '%s\n' "$_tm_s" | sed -n "$(((_tm_n + 1) / 2))p")
+	_tm_b=$(printf '%s\n' "$_tm_s" | sed -n "$((_tm_n / 2 + 1))p")
+	echo $(((_tm_a + _tm_b) / 2))
+}
+
+# tc_decide NOW CLOCK VA VU OFFSET...: whether to set the clock (CLOCK
+# its reading in seconds, VA and VU the consensus's valid-after and
+# valid-until, OFFSET the pools' answers). Prints "set MEDIAN SPREAD"
+# (return 0), "keep REASON..." (return 1: the clock stays) or "wait
+# REASON" (return 2: decide again later). In this order: few N (fewer than
+# TC_MIN answers), disagree SPREAD (answers more than TC_AGREE apart), close
+# MEDIAN (TC_STEP or less), consensus (VA or VU unknown), early (before VA
+# - TC_PAST), late (after VU + TC_FUTURE); then call_wait's holds. Pure
+# but for the cell radio's watch state that call_wait reads.
+tc_decide() {
+	_td_now=$1 _td_clock=$2 _td_va=$3 _td_vu=$4
+	shift 4
+	if [ $# -lt "$TC_MIN" ]; then
+		echo "keep few $#"
+		return 1
+	fi
+	_td_lo=$(printf '%s\n' "$@" | sort -n | head -n 1)
+	_td_hi=$(printf '%s\n' "$@" | sort -n | tail -n 1)
+	_td_spread=$((_td_hi - _td_lo))
+	if [ "$_td_spread" -gt "$TC_AGREE" ]; then
+		echo "keep disagree $_td_spread"
+		return 1
+	fi
+	_td_m=$(tc_median "$@")
+	if [ "${_td_m#-}" -le "$TC_STEP" ]; then
+		echo "keep close $_td_m $_td_spread"
+		return 1
+	fi
+	case $_td_va:$_td_vu:$_td_clock in *[!0-9:]* | :* | *::* | *:) echo "keep consensus"; return 1 ;; esac
+	_td_new=$((_td_clock + _td_m))
+	if [ "$_td_new" -lt $((_td_va - TC_PAST)) ]; then
+		echo "keep early $_td_m"
+		return 1
+	fi
+	if [ "$_td_new" -gt $((_td_vu + TC_FUTURE)) ]; then
+		echo "keep late $_td_m"
+		return 1
+	fi
+	if _td_h=$(call_wait "$_td_now" "$TC_FRESH"); then
+		echo "wait $_td_h"
+		return 2
+	fi
+	echo "set $_td_m $_td_spread"
+}
+
+# tc_hold_text REASON: a hold in words, for the module's log.
+tc_hold_text() {
+	case $1 in
+	emergency) echo "an emergency sign in the last calls" ;;
+	doubt) echo "a doubt about the last calls" ;;
+	stale) echo "no fresh look at the call state" ;;
+	*) cell_hold_text "$1" ;;
+	esac
+}
+
+# tc_clock: the clock, in seconds since 1970.
+tc_clock() { $TB date +%s; }
+
+# tc_set SECONDS: set the clock through AlarmManager, as Settings does
+# (AlarmManagerService's shell command, android16-release and
+# android17-release alike: SET_TIME, SystemClockTime.setTimeAndConfidence).
+tc_set() { $TB timeout 10 /system/bin/cmd alarm set-time "${1}000" >/dev/null 2>&1; }
+
+# tc_consensus: "VALID_AFTER VALID_UNTIL" of the consensus tor uses, in
+# seconds (GETINFO consensus/valid-after and consensus/valid-until, tor
+# 0.4.9's control port, as uid 2950 like every control command).
+tc_consensus() {
+	_tc_out=$(printf 'GETINFO consensus/valid-after consensus/valid-until\r\n' | torctl)
+	torctl_ok "$_tc_out" 1 || return 1
+	_tc_va=$(printf '%s\n' "$_tc_out" | tr -d '\r' | sed -n 's/^250-consensus\/valid-after=//p' | head -n 1)
+	_tc_vu=$(printf '%s\n' "$_tc_out" | tr -d '\r' | sed -n 's/^250-consensus\/valid-until=//p' | head -n 1)
+	_tc_va=$(tc_epoch "$_tc_va") && _tc_vu=$(tc_epoch "$_tc_vu") || return 1
+	echo "$_tc_va $_tc_vu"
+}
+
+# tc_fetch_start: the fetch, in the background, as TIME_UID; its output in
+# PRIV (root's), and a mark when it has ended.
+tc_fetch_start() {
+	rm -f "$PRIV/timecheck.out" "$PRIV/timecheck.done"
+	(
+		$TB timeout "$TC_TIMEOUT" "$BIN/antumbra-run" -u "$TIME_UID" -g "$TIME_UID" -G "$INET_GID" -- \
+			"$BIN/antumbra-dnsfilter" -timecheck "$TC_SOURCES" \
+			</dev/null >"$PRIV/timecheck.out" 2>"$LOGDIR/timecheck.log"
+		: >"$PRIV/timecheck.done"
+	) &
+}
+
+# tc_fetch_done: true once the fetch has ended; its output on standard
+# output, and the files removed.
+tc_fetch_done() {
+	[ -f "$PRIV/timecheck.done" ] || return 1
+	cat "$PRIV/timecheck.out" 2>/dev/null
+	rm -f "$PRIV/timecheck.out" "$PRIV/timecheck.done"
+}
+
+# tc_failed NOW TEXT: a check that failed or was refused: logged, tried
+# again after TC_RETRY seconds, given up after TC_TRIES for this tor.
+tc_failed() {
+	TC_OFFS=
+	TC_HELD=
+	TC_N=$((TC_N + 1))
+	TC_NEXT=$(($1 + TC_RETRY))
+	if [ "$TC_N" -ge "$TC_TRIES" ]; then
+		log "time: not changed: $2; given up for this connection after $TC_N tries"
+		TC_FOR=$TC_PID
+	else
+		log "time: not changed: $2; tried again in $((TC_RETRY / 60)) minutes"
+	fi
+}
+
+# tc_count WORD...: how many.
+tc_count() { echo $#; }
+
+# tc_step NOW READY TORPID: one turn of the time check (READY 1: tor at
+# 100% with its network on, and Android not shutting down; TORPID tor's
+# process). Sets TC_TURN when it asked tor or Android. Always returns 0.
+tc_step() {
+	_ts_now=$1
+	_ts_ready=$2
+	TC_PID=$3
+	# A new tor process: a new check (a fetch still running for the old
+	# one is waited for and used: the clock is the same).
+	if [ -n "$TC_FOR" ] && [ "$TC_FOR" != "$TC_PID" ]; then
+		TC_FOR=
+		TC_N=0
+		TC_NEXT=0
+	fi
+	if [ -n "$TC_RUN" ]; then
+		if _ts_out=$(tc_fetch_done); then
+			TC_RUN=
+			# shellcheck disable=SC2046 # the words on purpose
+			set -- $(printf '%s\n' "$_ts_out" | tc_parse)
+			TC_NFAIL=$2
+			shift 2
+			TC_OFFS=$*
+			TC_AT=$_ts_now
+			TC_BASE=$(($(tc_clock) - _ts_now))
+			TC_VA=
+			TC_VU=
+			if [ -z "$TC_OFFS" ]; then
+				tc_failed "$_ts_now" "no pool answered ($TC_NFAIL failed)"
+				return 0
+			fi
+		elif [ $((_ts_now - TC_RUN)) -gt $((TC_TIMEOUT + 30)) ]; then
+			TC_RUN=
+			tc_failed "$_ts_now" "the check did not end"
+			return 0
+		else
+			return 0
+		fi
+	fi
+	[ "$_ts_ready" = 1 ] && [ -n "$TC_PID" ] && [ "$TC_FOR" != "$TC_PID" ] || return 0
+	if [ -z "$TC_OFFS" ]; then
+		[ "$_ts_now" -ge "$TC_NEXT" ] || return 0
+		TC_RUN=$_ts_now
+		TC_HELD=
+		tc_fetch_start
+		return 0
+	fi
+	# Offsets measured too long ago, or with the clock moved since (by
+	# hand, by Android): measured again.
+	_ts_base=$(($(tc_clock) - _ts_now))
+	if [ $((_ts_now - TC_AT)) -gt "$TC_KEEP" ] || [ $((_ts_base - TC_BASE)) -gt 5 ] || [ $((TC_BASE - _ts_base)) -gt 5 ]; then
+		TC_OFFS=
+		return 0
+	fi
+	if [ -z "$TC_VA" ]; then
+		# shellcheck disable=SC2034 # read by service.sh
+		TC_TURN=$_ts_now
+		if _ts_c=$(tc_consensus); then
+			TC_VA=${_ts_c% *}
+			TC_VU=${_ts_c#* }
+		fi
+	fi
+	# shellcheck disable=SC2086 # the offsets, one word each
+	_ts_pools=$(tc_count $TC_OFFS)
+	# shellcheck disable=SC2086
+	_ts_d=$(tc_decide "$_ts_now" "$(tc_clock)" "$TC_VA" "$TC_VU" $TC_OFFS)
+	# shellcheck disable=SC2086 # the decision's words
+	set -- $_ts_d
+	case $1:${2-} in
+	set:*)
+		# shellcheck disable=SC2034 # read by service.sh
+		TC_TURN=$_ts_now
+		_ts_new=$(($(tc_clock) + $2))
+		if tc_set "$_ts_new"; then
+			if [ "$2" -gt 0 ]; then _ts_dir=forward; else _ts_dir=back; fi
+			log "time: clock set $_ts_dir by ${2#-} s over Tor ($_ts_pools pools agree within $3 s)"
+			TC_FOR=$TC_PID
+			TC_OFFS=
+			TC_HELD=
+		else
+			tc_failed "$_ts_now" "Android refused to set the clock"
+		fi
+		;;
+	keep:close)
+		log "time: checked over Tor: $_ts_pools pools agree within $4 s, the clock is $3 s off; not changed"
+		TC_FOR=$TC_PID
+		TC_OFFS=
+		TC_HELD=
+		;;
+	keep:few) tc_failed "$_ts_now" "only $3 pools answered ($TC_NFAIL failed), $TC_MIN needed" ;;
+	keep:disagree) tc_failed "$_ts_now" "the pools disagree by $3 s" ;;
+	keep:consensus) tc_failed "$_ts_now" "tor's consensus times could not be read" ;;
+	keep:early) tc_failed "$_ts_now" "a correction of $3 s would put the clock before tor's consensus" ;;
+	keep:late) tc_failed "$_ts_now" "a correction of $3 s would put the clock a day past tor's consensus" ;;
+	wait:stale)
+		# The watch is asked for a fresh look, and the decision made again
+		# at the next turn; logged once while no look comes.
+		CELL_LOOK_NEXT=0
+		if [ "$TC_HELD" = stale ]; then
+			TC_HELD='stale call state'
+			# shellcheck disable=SC2086
+			log "time: a correction of $(tc_median $TC_OFFS) s waits: $(tc_hold_text stale)"
+		elif [ "$TC_HELD" != 'stale call state' ]; then
+			TC_HELD=stale
+		fi
+		;;
+	wait:*)
+		if [ "$2" != "$TC_HELD" ]; then
+			TC_HELD=$2
+			# shellcheck disable=SC2086
+			log "time: a correction of $(tc_median $TC_OFFS) s waits: $(tc_hold_text "$2")"
+		fi
+		;;
+	*) tc_failed "$_ts_now" "no decision" ;;
 	esac
 	return 0
 }

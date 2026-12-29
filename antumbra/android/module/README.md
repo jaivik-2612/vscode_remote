@@ -25,6 +25,7 @@ folder). It has not been run under KernelSU.
 | `lib/antumbra.sh` | Functions shared by the three boot scripts. |
 | `lib/torctl.sh` | Talks to tor's control socket, as uid 2950. |
 | `lib/settings.conf` | The Settings.Global values and the reason for each. |
+| `lib/time-sources.conf` | The HTTPS servers, in pools, whose Date headers set the clock over Tor (MOD2). |
 | `lib/emu-install.sh` | Installs the module on the CI emulator as Magisk would. |
 | `helper/antumbra-run.c` | Starts a program as another uid with no capabilities. |
 | `overlay/` | A static resource overlay that switches keepalive offload off. |
@@ -146,7 +147,7 @@ Problems are written to `state/module/problem` and shown in `status.json`.
 
 Magisk starts it without waiting, while Android finishes booting.
 Schedules use the time since boot (`/proc/uptime`), never the clock, which
-the person may set by hand for tor.
+the person may set by hand for tor and the module sets over Tor (MOD2).
 
 0. **The firewall's state** from `antumbra-fw status`: `armed` after
    post-fs-data, or `open` if arming failed there (then step 3 tries
@@ -288,6 +289,13 @@ the person may set by hand for tor.
      has stayed locked for 18 hours, never during a call, callback mode
      or the 5 minutes after a call (see "LineageOS's lock-screen switches
      and the auto reboot" below);
+   - **time over Tor** (MOD2): once per tor process, when it is at 100%
+     with its network on over the live firewall, the Date headers of one
+     server per pool of `lib/time-sources.conf`, fetched through Tor in
+     the background as uid 2952, and the clock set through AlarmManager
+     only when the pools agree, never during a call, callback mode or the
+     5 minutes after a call (see "Time over Tor" below); a turn that asked
+     tor or Android checks the ports again;
    - `status.json` is rewritten when something changed, and at least once
      a minute;
    - when Android begins to shut down (`sys.shutdown.requested`, which
@@ -347,9 +355,9 @@ power-off.
 | `run/` | 2950:2950, 0751 | tor's control socket and cookie; `status.json` (0644) |
 | `state/` | root, 0711 | `fw-exempt.conf`, `fw-relays.conf` (not written in v0) |
 | `state/tor/` | 2950:2950, 0700 | tor's DataDirectory |
-| `state/module/` | root, 0700 | process IDs, the session (`session`, 0600: session ID, tor mode, MAC, cell radio chosen, the Phone-mode gate at Start) and its bridges, the firewall's lock and hash (`fw/`) |
+| `state/module/` | root, 0700 | process IDs, the time check's output while it runs (`timecheck.out`, `timecheck.done`), the session (`session`, 0600: session ID, tor mode, MAC, cell radio chosen, the Phone-mode gate at Start) and its bridges, the firewall's lock and hash (`fw/`) |
 | `lists/` | root, 0755 | updated block list and DoH list (none in v0: the module's copies in `MODDIR/lists` are used) |
-| `log/` | root, 0755 | `module.log`, `firewall.log`, `dnsfilter.log`, `tor.stderr`, `tor.log` (2950, 0600) |
+| `log/` | root, 0755 | `module.log`, `firewall.log`, `dnsfilter.log`, `timecheck.log` (the time check's errors, no host names), `tor.stderr`, `tor.log` (2950, 0600) |
 
 Logs never contain bridge lines or addresses.
 
@@ -1279,6 +1287,47 @@ Read in LineageOS `lineage-24.0` (lineage-sdk
 
   Anything else in it means 18 hours. Read at every check, so a change
   counts at once (from the next locked reading when it was 0).
+
+### Time over Tor (MOD2)
+
+As Tails' htpdate (`docs/design.md`, section 4, "Time over Tor"):
+
+- **Route.** `antumbra-dnsfilter -timecheck lib/time-sources.conf`, started
+  by `antumbra-run` as uid and gid 2952 with the Internet group and no
+  capabilities; the program refuses to run as 2950 (tor: its traffic
+  leaves without Tor) or 2951 (the filter), or with any privilege. For the
+  firewall 2952 is an ordinary uid: lookups to the DNS filter at
+  127.0.0.1:5335, TCP redirected into tor's TransPort, nothing else. No
+  SOCKS port and no rule were added. Its output (one line per pool,
+  `source POOL OFFSET` or `fail POOL KIND`) goes to `state/module/`
+  (root's), its errors to `log/timecheck.log`; neither holds a host name.
+- **Decision** (`tc_decide`, pure but for the watch state): at least 3
+  pools answered, within 30 s of each other, median more than 60 s from
+  the clock, the new time between an hour before the valid-after and a day
+  after the valid-until of tor's consensus (`GETINFO consensus/valid-after
+  consensus/valid-until`, over the control socket as uid 2950); then the
+  holds of `call_wait` (shared with the auto reboot: a call, callback
+  mode, the 5 minutes after one, an emergency sign or a doubt, a call
+  state older than 20 s, which asks the watch for a look). Otherwise the
+  clock stays; a failed or refused check is tried again after 10 minutes,
+  at most 6 times per tor process; a check waiting for a hold keeps its
+  answers for up to 15 minutes, as long as the clock has not moved
+  meanwhile.
+- **Setting.** `cmd alarm set-time MILLISECONDS` (AlarmManager, as
+  Settings' manual time), with the clock read just before. Logged:
+  `time: clock set back by 10800 s over Tor (3 pools agree within 2 s)`,
+  or `time: checked over Tor: 3 pools agree within 1 s, the clock is 0 s
+  off; not changed`, or `time: not changed: REASON`.
+- **Automatic time** stays off (Welcome's `setAutoTimeEnabled(false)`,
+  `ntp_server=127.0.0.1` here).
+- **Tests.** `tests/unit.sh` (`tc_epoch`, `tc_parse`, `tc_median`,
+  `tc_decide` with every rule and hold, `tc_consensus`, `tc_step` turn by
+  turn with the fetch, clock and AlarmManager faked); the program's Go
+  tests (the Date parser, the source file, the TLS fetch against local
+  servers, the uid refusal); CI's `time_first_check` and `time_over_tor`
+  (`ci/emulator-antumbra.sh`: the clock set 3 hours ahead, tor restarted,
+  the clock corrected), warnings until they have passed once. Only the
+  phone shows that LineageOS keeps the time that was set.
 
 ### PH3's NFLOG opt-in (MOD10)
 
