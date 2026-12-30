@@ -282,7 +282,9 @@ func ask(ctx context.Context, cfg Config, host string) (int64, string) {
 	}
 	var failed atomic.Value // the dial's own failure kind, if any
 	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
-		ips, err := res.LookupNetIP(ctx, "ip4", host)
+		// Fully qualified, so no search domain from resolv.conf is ever
+		// added to a source's name (and asked of the filter).
+		ips, err := res.LookupNetIP(ctx, "ip4", strings.TrimSuffix(host, ".")+".")
 		if err != nil || len(ips) == 0 {
 			failed.Store("dns")
 			return nil, errors.New("lookup failed")
