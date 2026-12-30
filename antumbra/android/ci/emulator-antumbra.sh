@@ -159,12 +159,12 @@
 #      every interface; the device's addresses; the DNS filter's query log
 #      and tor's STREAM events; logs; for diagnosis, the firewall's packet
 #      counters per rule, conntrack's and the kernel's network counters.
-#      Then the capture inside the guest is stopped (already by step 13
-#      when it ran) and pulled, and the emulator's capture is stopped.
-#  13. Before the evidence, once tor has bootstrapped: MOD2's acceptance
-#      (time_over_tor, a warning until it has passed on CI once): the
-#      capture inside the guest stopped first (it runs on the device's
-#      clock), the clock set 3 hours ahead, tor killed and restarted by the
+#      Then the capture inside the guest is stopped and pulled, and the
+#      emulator's capture is stopped.
+#  13. After the evidence and both captures, once tor has bootstrapped and
+#      the main part reached its end: MOD2's acceptance (time_over_tor, a
+#      warning until it has passed on CI once), outside the leak test's
+#      window: the clock set 3 hours ahead, tor killed and restarted by the
 #      module, and the device's clock within 60 s of the host's after the
 #      module's correction; at most 8 minutes, only while less than 45
 #      minutes of the script have passed, the clock put back at the end.
@@ -277,12 +277,15 @@ atd_roles() {
 # host's. 3 hours: tor accepts a clock up to a day off with direct
 # connections (Tails' Time_syncing design; tor's REASONABLY_LIVE_TIME),
 # and every certificate of the servers is valid 3 hours on. It runs last,
-# after the capture inside the guest has stopped: that capture's times
-# are the device's clock, which the leak analyser requires to stay where
-# the clock marker put it (DEVICE_CLOCK_TOLERANCE), and no device_clock
-# reading follows. So the traffic of this part (a new tor's bootstrap and
-# a second fetch) is seen only by the emulator's own capture; the fetch's
-# route is the first check's. Bounded: at most TIME_BUDGET_S, run only
+# in finish(), after tor's connections and the evidence are taken and both
+# captures have stopped: the guest capture's times are the device's clock,
+# which the leak analyser requires to stay where the clock marker put it
+# (DEVICE_CLOCK_TOLERANCE), and a tor restarted inside the window opens
+# connections the captures are then judged against (run 108: BLIND, and
+# the guest capture stopped too long before the emulator's). So this
+# part's traffic (a new tor's bootstrap and a second fetch) is outside
+# the leak test; the fetch's route is the first check's, which is inside
+# it (time_first_check). Bounded: at most TIME_BUDGET_S, run only
 # while less than TIME_START_BY s of this script have passed (the step's
 # limit is 60 minutes), and the clock put back to the host's at the end
 # whatever happened. Both warnings until they have passed on CI once.
@@ -293,6 +296,9 @@ TIME_START_BY=${ANTUMBRA_CI_TIME_START_BY:-2700}
 TIME_LOG=
 # 1 once tor has bootstrapped in this run (time_over_tor runs only then).
 TOR_BOOTSTRAPPED=0
+# 1 once the main part has reached its end with tor bootstrapped: finish()
+# then runs time_over_tor.
+TIME_OVER_TOR_DUE=0
 
 # time_lines: the module log's time lines (no server names: the module
 # never logs them).
@@ -1592,6 +1598,10 @@ finish() {
 	collect_logcat
 	guest_capture_stop
 	capture_stop
+	# MOD2's acceptance, after the leak test's window (see time_over_tor).
+	if [ "$TIME_OVER_TOR_DUE" = 1 ] && [ "$(ash 'id -u' 2>/dev/null)" = 0 ]; then
+		time_over_tor
+	fi
 	timeout 10 adb -s "$ANTUMBRA_SERIAL" forward --remove-all >/dev/null 2>&1
 	if [ "$rc" -ne 0 ] || [ "$FAILED" -ne 0 ]; then rc=1; fi
 	echo "$rc" >"$SDIR/result"
@@ -1654,7 +1664,7 @@ armed_phase
 os_tour
 # Let tor settle on the reloaded rule set before the evidence is taken.
 sleep 20
-# MOD2's acceptance, last: it stops the capture inside the guest first.
-if [ "$TOR_BOOTSTRAPPED" = 1 ]; then
-	time_over_tor
-fi
+# MOD2's acceptance runs in finish(), after the evidence and both
+# captures (run 108: a tor restarted inside the captured window made a
+# connection the captures could not be judged against).
+[ "$TOR_BOOTSTRAPPED" = 1 ] && TIME_OVER_TOR_DUE=1
