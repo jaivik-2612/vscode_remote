@@ -81,6 +81,9 @@ class StatusActivity : ComponentActivity() {
                         position = Position.ui,
                         // WEL9: a count only; which apps stays in the session.
                         locationApps = if (session.started) Session.locationApps().size else 0,
+                        // WEL13: public, no permission; the feature's name as a string,
+                        // since PackageManager's constant needs API 35.
+                        satellite = packageManager.hasSystemFeature("android.hardware.telephony.satellite"),
                     )
                     Box(Modifier.semantics { testTagsAsResourceId = true }) {
                         if (showTor) {

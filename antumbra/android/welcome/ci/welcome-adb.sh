@@ -1438,7 +1438,7 @@ cmd_check_choices() {
 # WEL8, after Start: the status screen's session lines, Phone card and
 # carrier card, for the session's Internet and cell choice.
 cmd_check_phone() {
-    local internet=wifi cell='' scan line want radio summary card
+    local internet=wifi cell='' scan line want radio summary card sat
     while [ $# -gt 0 ]; do
         case "$1" in
             --internet) internet=$2; shift ;;
@@ -1489,6 +1489,18 @@ cmd_check_phone() {
     else
         problems+=("no card_carrier wholly on the page")
     fi
+    # WEL13: the satellite card, read only, as the phone declares the
+    # feature (pm list features); never a switch.
+    if card=$(row_read "$scan" card_satellite | cut -f2); then
+        if sh_ pm list features 2>/dev/null | grep -qx 'feature:android.hardware.telephony.satellite'; then
+            sat='Satellite: this phone supports satellite connections.'
+        else
+            sat='Satellite: not supported on this phone.'
+        fi
+        expect_says card_satellite "$card" "$sat" 'knows who you are' 'Tor does not cover it.'
+    else
+        problems+=("no card_satellite wholly on the page")
+    fi
     # "Offline" only without Internet and Phone, with the radio off.
     if [ "$internet" = none ] && [ "$cell" = off ] && [ "${radio##*| }" = Off ]; then
         check_lines "$scan" offline-ok
@@ -1498,7 +1510,7 @@ cmd_check_phone() {
     summary=$lines_read
     to_top
     [ "${#problems[@]}" -eq 0 ] || die "check-phone: ${problems[*]}"
-    say "check-phone: Internet $want, cell $cell: session lines, Phone card and carrier card as expected; $summary; VoLTE ${line##*| }"
+    say "check-phone: Internet $want, cell $cell: session lines, Phone card, carrier card and satellite card as expected; $summary; VoLTE ${line##*| }"
 }
 
 # cell_call [PREFIX...] -- EXTRA...: 'content call' with the module_cell

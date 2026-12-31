@@ -178,6 +178,12 @@
     <string name="carrier_sees_imei">• this phone\'s identity (its IMEI); a new Wi-Fi address does not change it</string>
     <string name="carrier_sees_cells">• the cell towers the phone uses, and so roughly where you are, all the time</string>
     <string name="carrier_sees_calls">• who you call and text, when and for how long, and what you say in ordinary calls and texts</string>
+
+    <!-- WEL13: satellite, read only. Never a switch. -->
+    <string name="card_satellite">Satellite</string>
+    <string name="satellite_none">Satellite: not supported on this phone.</string>
+    <string name="satellite_supported">Satellite: this phone supports satellite connections. Antumbra adds no switch for it.</string>
+    <string name="satellite_help">A satellite link is run by a licensed operator, like a carrier: it knows who you are, from your SIM card and this phone\'s identity, and roughly where you are. Tor does not cover it.</string>
     <string name="carrier_no_tor_calls">Calls and texts never go through Tor. Antumbra cannot hide them.</string>
     <string name="carrier_data_tor">Mobile data goes through Tor: your carrier sees only encrypted Tor traffic, and that you use Tor.</string>
     <string name="carrier_data_bridges">Mobile data goes through Tor, over bridges. Plain bridges do not hide that you use Tor.</string>

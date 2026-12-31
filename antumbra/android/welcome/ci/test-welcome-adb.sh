@@ -108,6 +108,7 @@ case "$*" in
             '        android.permission.ACCESS_COARSE_LOCATION: granted=true, flags=[ USER_SET]' \
             '        android.permission.READ_PHONE_STATE: granted=true' '' 'Queries:' '  system apps queryable: false'
         if [ -f "$d/pkgnext-$p" ]; then mv "$d/pkgnext-$p" "$d/pkg-$p"; fi ;;
+    "shell pm list features") printf '%s\n' feature:android.hardware.telephony feature:android.hardware.wifi ;;
     "shell pm list packages" | "shell pm list packages -u")
         for f in "$d"/pkg-*; do
             [ -e "$f" ] || continue
@@ -1119,6 +1120,10 @@ def status_rows():
         row("radio_status", [S["row_radio"], radio], False),
         row("ims_status", [S["row_ims"], ims], False),
         row("card_carrier", [S["card_carrier"]] + card, False),
+    ] + ([] if "no_satellite" in bugs else [
+        row("card_satellite", [S["card_satellite"], S["satellite_supported" if "satellite_wrong" in bugs else "satellite_none"],
+                               S["satellite_help"]], False),
+    ]) + [
         row("row_internet", [S["row_internet"], names[i]], False),
         row("row_tor", [S["row_tor"], S["value_tor_unused"] if i == "none" else S["value_direct"]], False),
         row("row_phone", [S["row_phone"], S["value_off"] if c == "off" else S["value_calls"]], False),
@@ -1366,7 +1371,7 @@ status_ui none phone Off
 "$script" check-phone --internet none --cell phone 2>"$work/err" &&
     pass "check-phone: no Internet, calls and texts, the radio off for now: no Offline" || bad "check-phone, none+calls: $(cat "$work/err")"
 for case_ in "wifi phone On offline_text" "none off On offline_text" "none phone Off offline_text" "wifi off On volte_wrong" \
-    "wifi phone On volte_wrong"; do
+    "wifi phone On volte_wrong" "wifi phone On no_satellite" "wifi phone On satellite_wrong"; do
     # shellcheck disable=SC2086 # four words
     set -- $case_
     status_ui "$@"

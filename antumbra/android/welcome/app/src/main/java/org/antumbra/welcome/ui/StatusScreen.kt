@@ -58,6 +58,8 @@ data class StatusUi(
     val position: PositionUi = PositionUi(),
     /** WEL9: how many apps the session chose for location (none: Location off). */
     val locationApps: Int = 0,
+    /** WEL13: the phone declares satellite telephony (read only, never a switch). */
+    val satellite: Boolean = false,
 )
 
 /** The emergency card's buttons (WEL10). */
@@ -169,6 +171,12 @@ private fun Started(ui: StatusUi, onWifiSettings: () -> Unit, onAddTile: () -> U
         stringResource(R.string.card_carrier),
         PhoneTexts.carrierNow(ui.phone.radio, s.internet, s.torMode, ui.phone.carried),
         tag = "card_carrier",
+    )
+    Spacer(Modifier.height(8.dp))
+    TextCard(
+        stringResource(R.string.card_satellite),
+        listOf(if (ui.satellite) R.string.satellite_supported else R.string.satellite_none, R.string.satellite_help),
+        tag = "card_satellite",
     )
     Card(stringResource(R.string.card_session), "card_session") { SessionPart(ui) }
 
