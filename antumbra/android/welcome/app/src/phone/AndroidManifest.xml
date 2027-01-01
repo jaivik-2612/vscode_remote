@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone build, testOnly (decision D9): the release build marked testOnly, so
+     the device owner can be removed with 'adb shell dpm remove-active-admin'
+     and the test hook (TestHook.kt) honours debug.antumbra.keep_adb.
+     'adb install' needs '-t' (install-phone.sh passes it). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:testOnly="true"
+        tools:ignore="HardcodedDebugMode" />
+</manifest>

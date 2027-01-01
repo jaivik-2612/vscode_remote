@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window behind the first frame in the system's dark setting: the
+     dark fallback scheme's surface (ui/Theme.kt). -->
+<resources>
+    <color name="window_background">#FF141218</color>
+    <!-- The Tor widget in the system's dark setting. -->
+    <color name="widget_background">@android:color/system_neutral1_800</color>
+    <color name="widget_text">@android:color/system_neutral1_50</color>
+    <color name="widget_text_secondary">@android:color/system_neutral2_200</color>
+    <color name="widget_tor_connected">#FF81C995</color>
+    <color name="widget_tor_connecting">#FFFFB95C</color>
+    <color name="widget_tor_problem">#FFF2B8B5</color>
+    <color name="widget_tor_idle">#FF938F99</color>
+</resources>

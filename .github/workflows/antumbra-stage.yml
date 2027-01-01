@@ -1,0 +1,269 @@
+name: Antumbra install files
+
+# REL6: every file the install runbook (antumbra/android/docs/install.md)
+# needs, staged with its SHA-256 by antumbra/android/release/stage.py
+# (release/README.md, "The install files"):
+#
+#   unit    stage.py's unit tests (fixtures; no network).
+#   stage   the newest REL1 report that passed a full check (the artifact
+#           antumbra-lineage-<run number> of antumbra-lineage.yml) names the
+#           LineageOS build: its zip, boot, dtbo, vbmeta and recovery images
+#           and build-manifest.xml are downloaded and checked against
+#           LineageOS's SHA-256; the module zip and Welcome APK of the
+#           newest successful antumbra-android.yml run on the branch (kept
+#           5 days there); Magisk v31.0 and payload-dumper-go 2.1.0 against
+#           the SHA-256 pinned in release/stage.json. OnePlus's OxygenOS
+#           packages and Google's platform-tools are never mirrored: only
+#           their official URL is checked to answer with the pinned size.
+#
+# A size or hash mismatch, a URL that does not answer or a malformed
+# manifest fails the job. "Incomplete" (a TODO row in stage.json, such as an
+# OxygenOS package whose official hash is not recorded yet, or a module
+# artifact that has expired) is a warning: the verified files are still
+# uploaded.
+#
+# Artifacts: antumbra-stage-<run number> (STAGE.md, stage-report.json,
+# SHA256SUMS-official, and files/ with the mirrored files and their
+# SHA256SUMS; about 1.5 GB) and antumbra-stage-report-<run number> (the same
+# without files/), both 90 days, GitHub's longest retention. The monthly run
+# re-stages everything well before 90 days pass.
+#
+# When it runs. GitHub runs schedules and Run workflow only for a workflow
+# on the default branch (main), and this file is not there: main is not
+# changed. Until it is, the stage runs on pushes to the Antumbra branch that
+# change stage.py, stage.json, their tests or this file; such a push (for
+# example a new pin in stage.json) is also how the files are re-staged
+# before the last artifact expires. Once this file is on main, the monthly
+# schedule and Run workflow work too, and check out the Antumbra branch for
+# the script.
+#
+# A separate workflow: it never blocks antumbra-android.yml or REL1. Actions
+# are pinned as in the repository's other workflows; no third-party action.
+
+on:
+  schedule:
+    # The 3rd of each month, 05:23 UTC.
+    - cron: '23 5 3 * *'
+  workflow_dispatch:
+  push:
+    branches: [claude/tails-mobile-privacy-os-c71ate]
+    paths:
+      - 'antumbra/android/release/stage.*'
+      - 'antumbra/android/release/tests/test_stage.py'
+      - 'antumbra/android/release/tests/fixtures/stage/**'
+      - '.github/workflows/antumbra-stage.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: antumbra-stage
+  cancel-in-progress: false
+
+env:
+  ANTUMBRA_BRANCH: claude/tails-mobile-privacy-os-c71ate
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  unit:
+    name: unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name == env.ANTUMBRA_BRANCH && github.sha || env.ANTUMBRA_BRANCH }}
+          persist-credentials: false
+
+      - name: Unit tests
+        run: |
+          cd antumbra/android/release/tests
+          python3 -B -m unittest -v test_stage
+
+  stage:
+    name: stage the install files
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name == env.ANTUMBRA_BRANCH && github.sha || env.ANTUMBRA_BRANCH }}
+          persist-credentials: false
+
+      # The newest REL1 report whose status is pass from a full check: this
+      # repository's own runs only (never a pull request's), newest first,
+      # with an artifact that has not expired. stage.py checks the report
+      # again and fails closed on anything malformed.
+      - name: The newest passing REL1 report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          dir="$RUNNER_TEMP/rel1"
+          mkdir -p "$dir"
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/antumbra-lineage.yml/runs?status=success&per_page=20" \
+            --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and .repository.full_name == env.GH_REPO
+                  and (.event == "push" or .event == "schedule" or .event == "workflow_dispatch"))
+                  | [.id, .run_number] | @tsv') || { echo "::error::The REL1 runs could not be listed"; exit 1; }
+          found=''
+          while IFS=$'\t' read -r id number; do
+            [ -n "$id" ] || continue
+            art=$(gh api "repos/$GH_REPO/actions/runs/$id/artifacts?per_page=100" \
+              --jq ".artifacts[] | select(.name == \"antumbra-lineage-$number\" and .expired == false) | .id") || continue
+            [ -n "$art" ] || continue
+            rm -rf "$dir/try" && mkdir -p "$dir/try"
+            gh api "repos/$GH_REPO/actions/artifacts/$art/zip" > "$dir/try.zip" || continue
+            unzip -q -o "$dir/try.zip" report.json -d "$dir/try" || continue
+            ok=$(python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d.get("status") == "pass" and d.get("mode") == "full")' \
+              "$dir/try/report.json" 2>/dev/null || echo False)
+            if [ "$ok" = True ]; then
+              mv "$dir/try/report.json" "$dir/report.json"
+              found="REL1 run #$number"
+              break
+            fi
+            echo "REL1 run #$number: not a passing full check, skipped"
+          done <<<"$runs"
+          if [ -n "$found" ]; then
+            echo "REL1_REPORT=$dir/report.json" >> "$GITHUB_ENV"
+            echo "The LineageOS build: from the report of $found." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::No unexpired REL1 report from a passing full check: the LineageOS files are not staged"
+          fi
+
+      # As testbench.sh find-build: the newest successful antumbra-android.yml
+      # run on the branch, from this repository (push or Run workflow), of a
+      # commit still on the branch. Its module and Welcome artifacts are kept
+      # 5 days; when they have expired the stage is incomplete.
+      - name: The newest successful build of Antumbra Android on the branch
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/antumbra-android.yml/runs?branch=$ANTUMBRA_BRANCH&status=success&per_page=30" \
+            --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and .repository.full_name == env.GH_REPO
+                  and (.event == "push" or .event == "workflow_dispatch") and .head_branch == env.ANTUMBRA_BRANCH)
+                  | [.id, .run_number, .head_sha] | @tsv') || { echo "::error::The Antumbra Android runs could not be listed"; exit 1; }
+          while IFS=$'\t' read -r id number sha; do
+            [ -n "$id" ] || continue
+            st=$(gh api "repos/$GH_REPO/compare/$sha...$ANTUMBRA_BRANCH" --jq .status 2>/dev/null) || continue
+            if [ "$st" = identical ] || [ "$st" = ahead ]; then
+              arts=$(gh api "repos/$GH_REPO/actions/runs/$id/artifacts?per_page=100" \
+                --jq '.artifacts[] | select(.expired == false) | .name') || break
+              if grep -qx "antumbra-android-module-$number" <<<"$arts" && grep -qx "antumbra-android-welcome-$number" <<<"$arts"; then
+                printf '%s\n' "found=true" "id=$id" "number=$number" "sha=$sha" >> "$GITHUB_OUTPUT"
+                echo "The module and Welcome: Antumbra Android run #$number (commit ${sha:0:12})." | tee -a "$GITHUB_STEP_SUMMARY"
+              else
+                echo "::warning::The newest successful Antumbra Android run (#$number) has no unexpired module and Welcome artifacts (kept 5 days): they are not staged"
+              fi
+              break
+            fi
+          done <<<"$runs"
+
+      - uses: actions/download-artifact@v7
+        if: steps.build.outputs.found == 'true'
+        with:
+          name: antumbra-android-module-${{ steps.build.outputs.number }}
+          path: ${{ runner.temp }}/module
+          run-id: ${{ steps.build.outputs.id }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@v7
+        if: steps.build.outputs.found == 'true'
+        with:
+          name: antumbra-android-welcome-${{ steps.build.outputs.number }}
+          path: ${{ runner.temp }}/welcome
+          run-id: ${{ steps.build.outputs.id }}
+          github-token: ${{ github.token }}
+
+      # stage.py exits 0 (pass), 3 (incomplete), 1 (a check failed) or 2
+      # (malformed input); the code is kept for the last step so that the
+      # report is always uploaded.
+      - name: Stage
+        id: stage
+        env:
+          FOUND: ${{ steps.build.outputs.found }}
+          RUN: ${{ steps.build.outputs.number }}
+          SHA: ${{ steps.build.outputs.sha }}
+        run: |
+          df -h "$RUNNER_TEMP"
+          out="$RUNNER_TEMP/stage"
+          args=(--out "$out")
+          [ -z "${REL1_REPORT:-}" ] || args+=(--lineage-report "$REL1_REPORT")
+          if [ "$FOUND" = true ]; then
+            module=$(find "$RUNNER_TEMP/module" -maxdepth 1 -name 'antumbra-module-*.zip' | head -n 1)
+            args+=(--module "$module" --welcome "$RUNNER_TEMP/welcome/app-debug.apk" --build-run "$RUN" --build-commit "$SHA")
+          fi
+          set +e
+          python3 -I antumbra/android/release/stage.py "${args[@]}"
+          code=$?
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ -f "$out/STAGE.md" ]; then
+            cat "$out/STAGE.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "stage.py wrote no STAGE.md (exit $code)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          case $code in
+          0) ;;
+          3) echo "::warning::The stage is incomplete; STAGE.md lists what is missing" ;;
+          *) echo "::error::The stage failed (exit $code); see the summary" ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/report"
+          for f in STAGE.md stage-report.json SHA256SUMS-official files/SHA256SUMS; do
+            [ ! -f "$out/$f" ] || cp "$out/$f" "$RUNNER_TEMP/report/"
+          done
+
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: antumbra-stage-report-${{ github.run_number }}
+          path: ${{ runner.temp }}/report
+          retention-days: 90
+          if-no-files-found: error
+          overwrite: true
+
+      # Only verified files are ever in files/ (a mismatch deletes the file).
+      # The zip and APKs are already compressed: stored as they are.
+      - uses: actions/upload-artifact@v6
+        id: upload
+        if: ${{ !cancelled() && (steps.stage.outputs.code == '0' || steps.stage.outputs.code == '3') }}
+        continue-on-error: true
+        with:
+          name: antumbra-stage-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/stage/files
+            ${{ runner.temp }}/stage/STAGE.md
+            ${{ runner.temp }}/stage/stage-report.json
+            ${{ runner.temp }}/stage/SHA256SUMS-official
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload, in the summary
+        if: ${{ !cancelled() && (steps.stage.outputs.code == '0' || steps.stage.outputs.code == '3') }}
+        env:
+          OUTCOME: ${{ steps.upload.outcome }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          if [ "$OUTCOME" = success ]; then
+            echo "Staged: artifact antumbra-stage-${{ github.run_number }} (90 days): $ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::The staged files could not be uploaded (storage quota or size); the checks stand"
+            echo "Staged: the upload failed ($OUTCOME); the SHA-256 values are in the report artifact." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Result
+        if: ${{ !cancelled() }}
+        env:
+          CODE: ${{ steps.stage.outputs.code }}
+        run: |
+          case $CODE in
+          0 | 3) ;;
+          *) echo "stage.py exited ${CODE:-nothing}"; exit 1 ;;
+          esac

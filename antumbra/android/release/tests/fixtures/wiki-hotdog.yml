@@ -1,0 +1,9 @@
+architecture: arm64
+codename: hotdog
+current_branch: 24.0
+install_method: fastboot_nexus
+is_ab_device: true
+models: [HD1910, HD1911, HD1913, HD1917]
+name: '7T Pro'
+vendor: OnePlus
+versions: [17.1, 18.1, 19.1, 20, 21, 22.1, 22.2, 23.0, 23.2, 24.0]

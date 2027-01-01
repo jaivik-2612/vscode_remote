@@ -1,0 +1,255 @@
+name: Antumbra install rehearsal
+
+# REL5: rehearses the install script (antumbra/android/release/
+# install-phone.sh, install.md sections 7 and 8) three times on the
+# Android 17 emulator, each time on a fresh emulator (-wipe-data):
+#
+#   - The build: the newest successful antumbra-android.yml run on the
+#     branch, chosen as release/preview.sh find-build chooses it; its
+#     module zip and Welcome APK are downloaded (kept 5 days: an older
+#     build gives no rehearsal, and the summary says so). A push here
+#     rehearses this commit's script with the newest build that has
+#     already passed, which can be an earlier commit's.
+#   - The emulator: booted exactly as antumbra-android.yml's Android 17
+#     matrix entry boots it (37.0, aosp_atd, emulator build 16982698,
+#     swiftshader_indirect, the same -feature flags and options).
+#   - Each rehearsal (ci/rehearse-install.sh): install-phone.sh --emulator,
+#     which installs the module as CI does (build-module.sh --emulator
+#     --zip) and makes Welcome the device owner; then, independently of the
+#     script, the firewall is live with a matching antumbra.fw.armed and
+#     Welcome is the device owner.
+#   - D9: the CI build of Welcome is the debug build, which is testOnly,
+#     so the rehearsal runs --welcome-build testonly. A release build turns
+#     adb off for good when it becomes the device owner, so nothing could
+#     be checked afterwards; the release path is covered by the script's
+#     tests against a fake adb (release/tests/test_install_phone.py).
+#
+# A separate workflow: it never blocks antumbra-android. Artifact
+# antumbra-rehearsal-<run number> (14 days): each rehearsal's checks, the
+# script's output and the logcat excerpt.
+
+on:
+  push:
+    branches: [claude/tails-mobile-privacy-os-c71ate]
+    paths:
+      - 'antumbra/android/release/install-phone.sh'
+      - 'antumbra/android/ci/rehearse-install.sh'
+      - '.github/workflows/antumbra-rehearsal.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: antumbra-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ANTUMBRA_BRANCH: claude/tails-mobile-privacy-os-c71ate
+
+jobs:
+  rehearsal:
+    name: install rehearsal (Android 17 emulator, 3 times)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      actions: read        # the source run and its artifacts
+      contents: read
+    env:
+      ANTUMBRA_SERIAL: emulator-5554
+      ANTUMBRA_CI_IMAGE: android-37.0;aosp_atd;x86_64
+      ANTUMBRA_WELCOME_BUILD: testonly
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: The install script's tests and shellcheck
+        run: |
+          shellcheck -x antumbra/android/release/install-phone.sh
+          shellcheck -x antumbra/android/ci/rehearse-install.sh
+          cd antumbra/android/release/tests
+          python3 -B -m unittest -v test_install_phone
+
+      - name: The newest successful build of Antumbra Android on the branch
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PREVIEW_BRANCH: ${{ env.ANTUMBRA_BRANCH }}
+        run: |
+          out=$(bash antumbra/android/release/preview.sh find-build) || exit 1
+          printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
+          echo "Rehearsed with the files of Antumbra Android run #$(sed -n 's/^number=//p' <<<"$out") (commit $(sed -n 's/^sha=//p' <<<"$out" | cut -c1-12))." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: antumbra-android-module-${{ steps.build.outputs.number }}
+          path: ${{ runner.temp }}/input/module
+          run-id: ${{ steps.build.outputs.id }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: antumbra-android-welcome-${{ steps.build.outputs.number }}
+          path: ${{ runner.temp }}/input/welcome
+          run-id: ${{ steps.build.outputs.id }}
+          github-token: ${{ github.token }}
+
+      # The run's artifacts carry no checksum list of their own: SHA256SUMS
+      # is written here from the files as downloaded, so that the script's
+      # checks run as they do on the owner's computer.
+      - name: The files and their SHA256SUMS
+        run: |
+          files="$RUNNER_TEMP/files"
+          mkdir -p "$files" "$RUNNER_TEMP/rehearsal"
+          zip=$(find "$RUNNER_TEMP/input/module" -maxdepth 1 -name 'antumbra-module-*.zip' | head -n 1)
+          [ -n "$zip" ] || { echo "::error::no module zip in the artifact"; exit 1; }
+          cp "$zip" "$files/"
+          cp "$RUNNER_TEMP/input/welcome/app-debug.apk" "$files/antumbra-welcome-debug.apk"
+          (cd "$files" && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          {
+            echo "ANTUMBRA_CI_OUT=$RUNNER_TEMP/rehearsal"
+            echo "ANTUMBRA_MODULE_ZIP=$files/$(basename "$zip")"
+            echo "ANTUMBRA_WELCOME_APK=$files/antumbra-welcome-debug.apk"
+            echo "ANTUMBRA_SUMS=$files/SHA256SUMS"
+          } >> "$GITHUB_ENV"
+
+      - name: The script's dry run (nothing on a device)
+        run: |
+          bash antumbra/android/release/install-phone.sh --dry-run --emulator \
+            --welcome-build "$ANTUMBRA_WELCOME_BUILD" --module "$ANTUMBRA_MODULE_ZIP" \
+            --welcome "$ANTUMBRA_WELCOME_APK" --sums "$ANTUMBRA_SUMS"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The three rehearsals: each boots a new emulator from a new AVD with
+      # wiped data, with the Android 17 entry's settings of
+      # antumbra-android.yml (keep them the same when that entry changes).
+      - name: 'Rehearsal 1 (fresh emulator)'
+        timeout-minutes: 35
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
+        with:
+          api-level: '37.0'
+          system-image-api-level: '37.0'
+          target: aosp_atd
+          arch: x86_64
+          profile: pixel_6
+          cores: 3
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-build: '16982698'
+          force-avd-creation: true
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -wipe-data -noaudio -no-boot-anim
+            -camera-back none -camera-front none -feature -WiFiPacketStream -feature -GLDMA -feature -GLDMA2 -feature -HasSharedSlotsHostMemoryAllocator
+          script: bash antumbra/android/ci/rehearse-install.sh 1
+
+      - name: Stop what the emulator left running
+        if: ${{ !cancelled() }}
+        run: |
+          adb kill-server || true
+          pkill -f netsimd || true
+          pkill -f qemu-system || true
+          sleep 3
+
+      - name: 'Rehearsal 2 (fresh emulator)'
+        if: ${{ !cancelled() }}
+        timeout-minutes: 35
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
+        with:
+          api-level: '37.0'
+          system-image-api-level: '37.0'
+          target: aosp_atd
+          arch: x86_64
+          profile: pixel_6
+          cores: 3
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-build: '16982698'
+          force-avd-creation: true
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -wipe-data -noaudio -no-boot-anim
+            -camera-back none -camera-front none -feature -WiFiPacketStream -feature -GLDMA -feature -GLDMA2 -feature -HasSharedSlotsHostMemoryAllocator
+          script: bash antumbra/android/ci/rehearse-install.sh 2
+
+      - name: Stop what the emulator left running (2)
+        if: ${{ !cancelled() }}
+        run: |
+          adb kill-server || true
+          pkill -f netsimd || true
+          pkill -f qemu-system || true
+          sleep 3
+
+      - name: 'Rehearsal 3 (fresh emulator)'
+        if: ${{ !cancelled() }}
+        timeout-minutes: 35
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
+        with:
+          api-level: '37.0'
+          system-image-api-level: '37.0'
+          target: aosp_atd
+          arch: x86_64
+          profile: pixel_6
+          cores: 3
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-build: '16982698'
+          force-avd-creation: true
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -wipe-data -noaudio -no-boot-anim
+            -camera-back none -camera-front none -feature -WiFiPacketStream -feature -GLDMA -feature -GLDMA2 -feature -HasSharedSlotsHostMemoryAllocator
+          script: bash antumbra/android/ci/rehearse-install.sh 3
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## Antumbra install rehearsal (Welcome: $ANTUMBRA_WELCOME_BUILD)"
+            echo
+            echo '| Rehearsal | Check | Result | Detail |'
+            echo '|---|---|---|---|'
+            for n in 1 2 3; do
+              f="$ANTUMBRA_CI_OUT/rehearsal-$n/checks.tsv"
+              if [ -f "$f" ]; then
+                while IFS=$'\t' read -r name res detail; do
+                  printf '| %s | %s | %s | %s |\n' "$n" "$name" "$res" "$(printf '%s' "$detail" | tr '|' '/' | cut -c1-200)"
+                done < "$f"
+              else
+                printf '| %s | - | not run | |\n' "$n"
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: antumbra-rehearsal-${{ github.run_number }}
+          path: ${{ runner.temp }}/rehearsal
+          retention-days: 14
+          if-no-files-found: ignore
+
+      # Passes only when all three rehearsals passed every check.
+      - name: Verdict
+        if: ${{ !cancelled() }}
+        run: |
+          for n in 1 2 3; do
+            r=$(cat "$ANTUMBRA_CI_OUT/rehearsal-$n/result" 2>/dev/null || echo missing)
+            echo "rehearsal $n: $([ "$r" = 0 ] && echo passed || echo "FAILED ($r)")"
+            [ "$r" = 0 ] || bad=1
+          done
+          [ -z "${bad:-}" ]

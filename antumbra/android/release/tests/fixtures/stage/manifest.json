@@ -1,0 +1,80 @@
+{
+ "schema": 1,
+ "lineage": {
+  "group": "LineageOS",
+  "device": "hotdog",
+  "version": "24.0",
+  "files": [
+   "zip",
+   "boot.img",
+   "vbmeta.img",
+   "build-manifest.xml"
+  ],
+  "licence": "Apache-2.0 and others",
+  "source": "the download API"
+ },
+ "builds": [
+  {
+   "id": "antumbra-module",
+   "group": "Antumbra",
+   "option": "module",
+   "pattern": "^antumbra-module-[0-9][0-9A-Za-z.+-]{0,40}\\.zip$",
+   "version": "a test run",
+   "artifact": "antumbra-android-module-<run number>",
+   "licence": "GPL-3.0-or-later",
+   "source": "a build"
+  },
+  {
+   "id": "antumbra-welcome",
+   "group": "Antumbra",
+   "option": "welcome",
+   "pattern": "^app-debug\\.apk$",
+   "stage_name": "antumbra-welcome-debug.apk",
+   "version": "a test run",
+   "artifact": "antumbra-android-welcome-<run number>",
+   "licence": "GPL-3.0-or-later",
+   "source": "a build"
+  }
+ ],
+ "files": [
+  {
+   "id": "tool-a",
+   "group": "Tool A",
+   "name": "tool-a.zip",
+   "version": "1.0",
+   "url": "https://files.example.org/tool-a.zip",
+   "size": 1950,
+   "sha256": "1475c7c4acb87ab13048e1e83a7b8e50720936d1347cb9be03c0ce9f7144cc03",
+   "licence": "Apache-2.0",
+   "redistributable": true,
+   "mirror": true,
+   "source": "a redistributable tool, mirrored",
+   "checksums_url": "https://files.example.org/tool-a.sha256sums"
+  },
+  {
+   "id": "vendor-tools",
+   "group": "Vendor tools",
+   "name": "vendor-tools.zip",
+   "version": "r1",
+   "url": "https://files.example.org/vendor-tools.zip",
+   "size": 2250,
+   "sha256": "749e04ca8bbb50190fb3b0cb707738c98eb238e3fa96d2c9f3820cfd4f255300",
+   "sha1": "7e2752df6f94ef6f246b1e75d6b614541a8f4c62",
+   "licence": "proprietary: not redistributed",
+   "redistributable": false,
+   "mirror": false,
+   "source": "a vendor's file, listed only"
+  },
+  {
+   "id": "vendor-firmware",
+   "group": "Firmware",
+   "version": "11",
+   "platform": "MODEL1",
+   "licence": "proprietary: never mirrored",
+   "redistributable": false,
+   "mirror": false,
+   "source": "a vendor's page",
+   "todo": "needed: the official URL, size and SHA-256"
+  }
+ ]
+}

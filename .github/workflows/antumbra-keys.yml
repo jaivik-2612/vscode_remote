@@ -1,0 +1,190 @@
+name: Antumbra signing keys (one time)
+
+# REL3, option B (decision D5): the owner has no computer until the end of
+# January, so the four signing keys are made here once, by
+# antumbra/android/release/keys/generate-keys.sh, and stored straight into
+# the six repository secrets. Nobody sees a private key: not the owner, not
+# the assistant, not the logs.
+#
+# How it starts. A commit on the Antumbra branch that changes
+# antumbra/android/release/keys/start; the job does anything only when that
+# file says go=yes.
+#
+# It needs two secrets the owner adds first, by hand, in GitHub's settings:
+#   ANTUMBRA_KEY_BACKUP_PASSPHRASE  20 characters or more: encrypts the backup
+#   ANTUMBRA_SECRETS_TOKEN          a fine-grained token for this repository
+#                                   only, Secrets: read and write, expiring
+#                                   the next day
+#
+# Steps: the start file; the two secrets present (and the passphrase long
+# enough); none of the six key secrets present yet (keys are never
+# replaced: a device-owner app can only be updated with the same key);
+# generate-keys.sh into the runner's temporary folder, outside the
+# checkout; the six secrets set from its files and each read back as
+# present; then two artifacts:
+#   antumbra-keys-backup   the encrypted backup (AES-256, the passphrase)
+#                          and its SHA-256, kept 1 day: the owner downloads
+#                          it, then deletes it
+#   antumbra-keys-public   the public bundle (certificates, public keys,
+#                          fingerprints), kept 7 days, to be committed to
+#                          antumbra/android/release/keys/public/
+# Last, always, the private files on the runner are overwritten and removed.
+#
+# Afterwards the owner deletes the artifact, the token and both secrets
+# (release/README.md, "The signing keys").
+
+on:
+  push:
+    branches: [claude/tails-mobile-privacy-os-c71ate]
+    paths: ['antumbra/android/release/keys/start']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: antumbra-keys
+  cancel-in-progress: false
+
+jobs:
+  keys:
+    name: make the signing keys (once)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: The start file
+        id: start
+        run: |
+          go=$(sed -n 's/^go=//p' antumbra/android/release/keys/start | tail -n 1)
+          echo "go=$go" >>"$GITHUB_OUTPUT"
+          if [ "$go" != yes ]; then
+            echo "::notice::go=${go:-unset} in antumbra/android/release/keys/start: nothing was made."
+            echo "Nothing was made: the start file says go=${go:-unset}." >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: The two secrets
+        if: steps.start.outputs.go == 'yes'
+        env:
+          PASSPHRASE: ${{ secrets.ANTUMBRA_KEY_BACKUP_PASSPHRASE }}
+          TOKEN: ${{ secrets.ANTUMBRA_SECRETS_TOKEN }}
+        run: |
+          bad=
+          [ -n "$TOKEN" ] || bad="$bad ANTUMBRA_SECRETS_TOKEN is missing;"
+          if [ -z "$PASSPHRASE" ]; then
+            bad="$bad ANTUMBRA_KEY_BACKUP_PASSPHRASE is missing;"
+          elif [ "${#PASSPHRASE}" -lt 20 ]; then
+            bad="$bad ANTUMBRA_KEY_BACKUP_PASSPHRASE is shorter than 20 characters;"
+          fi
+          case $PASSPHRASE in *$'\n'*) bad="$bad ANTUMBRA_KEY_BACKUP_PASSPHRASE has more than one line;" ;; esac
+          if [ -n "$bad" ]; then
+            echo "::error::Nothing was made:$bad add them in Settings > Secrets and variables > Actions, then start again."
+            exit 1
+          fi
+          echo "Both secrets are present."
+
+      - name: No key secret exists yet
+        if: steps.start.outputs.go == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.ANTUMBRA_SECRETS_TOKEN }}
+        run: |
+          found=
+          for s in ANTUMBRA_APP_KEYSTORE ANTUMBRA_APP_KEYSTORE_PASSWORD ANTUMBRA_INDEX_KEYSTORE \
+            ANTUMBRA_INDEX_KEYSTORE_PASSWORD ANTUMBRA_BLOCKLIST_KEY ANTUMBRA_MODULE_KEY; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/secrets/$s")
+            case $code in
+              404) ;;
+              200) found="$found $s" ;;
+              *) echo "::error::The token cannot read the repository's secrets (HTTP $code for $s): it needs Secrets: read and write on this repository."; exit 1 ;;
+            esac
+          done
+          if [ -n "$found" ]; then
+            echo "::error::Already set:$found. Keys are never replaced: nothing was made."
+            exit 1
+          fi
+          echo "None of the six key secrets exists yet."
+
+      - name: Make the keys
+        if: steps.start.outputs.go == 'yes'
+        env:
+          PASSPHRASE: ${{ secrets.ANTUMBRA_KEY_BACKUP_PASSPHRASE }}
+        run: |
+          umask 077
+          K=$RUNNER_TEMP/antumbra-keys
+          mkdir -p "$RUNNER_TEMP/kp"
+          printf '%s\n' "$PASSPHRASE" >"$RUNNER_TEMP/kp/passphrase"
+          unset PASSPHRASE
+          export KEYTOOL="${JAVA_HOME_17_X64:-$JAVA_HOME}/bin/keytool"
+          ANTUMBRA_KEYGEN_PASSPHRASE_FILE=$RUNNER_TEMP/kp/passphrase \
+            sh antumbra/android/release/keys/generate-keys.sh "$K"
+          shred -u "$RUNNER_TEMP/kp/passphrase"
+          for f in public/fingerprints.txt secrets/ANTUMBRA_MODULE_KEY; do
+            [ -s "$K/$f" ] || { echo "::error::generate-keys.sh did not make $f"; exit 1; }
+          done
+          ls "$K"/antumbra-keys-backup-*.tar.enc >/dev/null
+
+      - name: Store the six secrets
+        if: steps.start.outputs.go == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.ANTUMBRA_SECRETS_TOKEN }}
+        run: |
+          S=$RUNNER_TEMP/antumbra-keys/secrets
+          for s in ANTUMBRA_APP_KEYSTORE ANTUMBRA_APP_KEYSTORE_PASSWORD ANTUMBRA_INDEX_KEYSTORE \
+            ANTUMBRA_INDEX_KEYSTORE_PASSWORD ANTUMBRA_BLOCKLIST_KEY ANTUMBRA_MODULE_KEY; do
+            gh secret set "$s" --repo "$GITHUB_REPOSITORY" <"$S/$s" >/dev/null
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/secrets/$s")
+            [ "$code" = 200 ] || { echo "::error::$s was not stored (HTTP $code)"; exit 1; }
+            echo "stored $s"
+          done
+          {
+            echo "## Antumbra signing keys: made and stored"
+            echo
+            echo "The six secrets are set. Public values:"
+            echo
+            echo '```'
+            grep -v '^#' "$RUNNER_TEMP/antumbra-keys/public/fingerprints.txt"
+            echo '```'
+            echo
+            echo "Now: download **antumbra-keys-backup** below, keep it in two places, then delete the artifact, the token and the two secrets ANTUMBRA_SECRETS_TOKEN and ANTUMBRA_KEY_BACKUP_PASSPHRASE."
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Gather the backup
+        if: steps.start.outputs.go == 'yes'
+        run: |
+          mkdir -p "$RUNNER_TEMP/backup"
+          mv "$RUNNER_TEMP"/antumbra-keys/antumbra-keys-backup-*.tar.enc* "$RUNNER_TEMP/backup/"
+          ls -l "$RUNNER_TEMP/backup"
+
+      - name: The encrypted backup (kept 1 day)
+        if: steps.start.outputs.go == 'yes'
+        uses: actions/upload-artifact@v4
+        with:
+          name: antumbra-keys-backup
+          path: ${{ runner.temp }}/backup/
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: The public bundle (kept 7 days)
+        if: steps.start.outputs.go == 'yes'
+        uses: actions/upload-artifact@v4
+        with:
+          name: antumbra-keys-public
+          path: ${{ runner.temp }}/antumbra-keys/public/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Remove the private files
+        if: always()
+        run: |
+          for d in "$RUNNER_TEMP/antumbra-keys" "$RUNNER_TEMP/kp" "$RUNNER_TEMP/backup"; do
+            [ -d "$d" ] || continue
+            find "$d" -type f -exec shred -u {} +
+            rm -rf "$d"
+          done
+          echo "The runner keeps no key file."
