@@ -220,6 +220,20 @@ class TestTools(unittest.TestCase):
         self.assertFalse(s["verifies"])
         self.assertEqual(s["sha256"], [])
 
+    def test_install_failure_words(self):
+        self.assertEqual(applab.install_failure(
+            "Failure [INSTALL_FAILED_NO_MATCHING_ABIS: INSTALL_FAILED_NO_MATCHING_ABIS: "
+            "Failed to extract native libraries, res=-113]"),
+            "not installable here: the store offers no x86_64 build (ARM only; INSTALL_FAILED_NO_MATCHING_ABIS)")
+        self.assertEqual(applab.install_failure(
+            "Failure [INSTALL_FAILED_DEPRECATED_SDK_VERSION: App package must target at least "
+            "SDK version 24, but found 23]"),
+            "not installable here: the store's build targets SDK 23, and Android refuses apps that target below 24 "
+            "(INSTALL_FAILED_DEPRECATED_SDK_VERSION)")
+        self.assertEqual(applab.install_failure("Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]"),
+                         "install failed: Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]")
+        self.assertEqual(applab.install_failure(None), "install failed: ?")
+
     def test_badging(self):
         b = applab.parse_badging(fixture("aapt2-badging-whatsapp.txt"))
         self.assertEqual(b["package"], "com.whatsapp")

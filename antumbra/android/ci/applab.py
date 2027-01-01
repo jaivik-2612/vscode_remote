@@ -1156,6 +1156,25 @@ def build_item(rec, dl, root, streams, filter_lines):
     return item
 
 
+# Install refusals that say the store's build cannot run on this phone at
+# all, not that the lab went wrong (CI15): an ARM-only build on the x86_64
+# emulator, or a build older than Android's lowest allowed target SDK.
+_ABI_RE = re.compile(r"INSTALL_FAILED_NO_MATCHING_ABIS")
+_OLD_SDK_RE = re.compile(r"INSTALL_FAILED_DEPRECATED_SDK_VERSION.*?at least SDK version (\d+), but found (\d+)")
+
+
+def install_failure(detail):
+    """The table's phrase for a refused install."""
+    detail = detail or "?"
+    if _ABI_RE.search(detail):
+        return "not installable here: the store offers no x86_64 build (ARM only; INSTALL_FAILED_NO_MATCHING_ABIS)"
+    m = _OLD_SDK_RE.search(detail)
+    if m:
+        return ("not installable here: the store's build targets SDK %s, and Android refuses "
+                "apps that target below %s (INSTALL_FAILED_DEPRECATED_SDK_VERSION)" % (m.group(2), m.group(1)))
+    return "install failed: " + detail
+
+
 def outcome(item):
     """One short phrase for the table: what became of the item."""
     if item["install"] in (None, "skipped") and not item["installed"]:
@@ -1163,7 +1182,7 @@ def outcome(item):
     if not item["verified"] and not item["installed"]:
         return "not installed: " + ((item["download"] or {}).get("error") or "not verified")
     if not item["installed"]:
-        return "install failed: " + (item["install_detail"] or "?")
+        return install_failure(item["install_detail"])
     if not item["launched"]:
         return "did not start: " + (item["launch_detail"] or "?")
     words = []
