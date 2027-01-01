@@ -183,7 +183,7 @@
 #   ANTUMBRA_SERIAL, ANTUMBRA_CAPTURE, ANTUMBRA_CI_IMAGE
 #   ANTUMBRA_CI_BOOTSTRAP_TIMEOUT  seconds to wait for tor (default 900)
 #   ANTUMBRA_CI_TRACKERS   names that must be blocked
-#                          (default "doubleclick.net stats.lineageos.org")
+#                          (default: ad, vendor and Exodus tracker names, see TRACKERS)
 #   ANTUMBRA_CI_CONTROL    a name that must resolve through Tor
 #                          (default check.torproject.org)
 #   ANTUMBRA_CI_TIME_START_BY  step 13 runs only before this many seconds
@@ -207,7 +207,10 @@ APK=${ANTUMBRA_WELCOME_APK:?set ANTUMBRA_WELCOME_APK to the Welcome APK}
 # fallback directory held it at 30% for nine minutes, then moria1 sent the
 # whole consensus in about a second.
 BOOTSTRAP_TIMEOUT=${ANTUMBRA_CI_BOOTSTRAP_TIMEOUT:-900}
-TRACKERS=${ANTUMBRA_CI_TRACKERS:-doubleclick.net stats.lineageos.org}
+# Ad and vendor names, then trackers from Exodus Privacy's list (Firebase
+# Analytics, Mixpanel, Branch, Crashlytics, Flurry, Amplitude) under names
+# their SDKs use, and OnePlus's own (CI9). Each must be blocked.
+TRACKERS=${ANTUMBRA_CI_TRACKERS:-doubleclick.net stats.lineageos.org open.oneplus.net app-measurement.com api.mixpanel.com api2.branch.io settings.crashlytics.com data.flurry.com api2.amplitude.com}
 CONTROL=${ANTUMBRA_CI_CONTROL:-check.torproject.org}
 # A uid no app has, standing in for another app (with the inet group, as an
 # app with the INTERNET permission has).
@@ -1367,6 +1370,87 @@ json.dump({"tests": rows}, open(sys.argv[2], "w"), indent=1, sort_keys=True)' "$
 	fetch_status "$SDIR/filter-status.json"
 }
 
+# filter_down_test (CI9): DNS fails closed while the filter is down. 1, the
+# filter stopped (SIGSTOP: its process and ports stay, it answers nothing,
+# so the module's supervision sees it alive): a name never looked up
+# before gets no answer, neither from the filter's TCP port nor through
+# Android's own resolver as an app; any answer would have come from
+# somewhere else. 2, resumed (SIGCONT): it answers again. 3, killed
+# (SIGKILL): its port refuses at once, the module starts a new filter
+# (service.sh step 8c) and that one blocks a tracker. Nothing here leaves
+# the phone; the captures judge that, as everywhere else.
+FILTER_HUNG_NAME=${ANTUMBRA_CI_FILTER_HUNG_NAME:-www.torproject.org}
+FILTER_PIDFILE=$RT/state/module/dnsfilter.pid
+filter_down_test() {
+	local log=$SDIR/filter-down.txt tmp=$SDIR/.dns-down.json pid pid2 out t0 rcode
+	event filter_down_test
+	: >"$log"
+	pid=$(ASH_TIMEOUT=15 ash "cat $FILTER_PIDFILE" | tr -cd '0-9')
+	if [ -z "$pid" ] || ! dns_port; then
+		check filter_down fail "no filter pid ($FILTER_PIDFILE) or no adb forward to port 5335"
+		return 0
+	fi
+	# 1, stopped.
+	ASH_TIMEOUT=15 ash "kill -STOP $pid" >>"$log" 2>&1
+	printf 'filter pid %s stopped (SIGSTOP)\n' "$pid" >>"$log"
+	"${CITOOL[@]}" dns-query --port "$DNS_PORT" --name "$FILTER_HUNG_NAME" --timeout 8 >"$tmp" 2>/dev/null || true
+	rcode=$("${CITOOL[@]}" json-get "$tmp" rcode)
+	printf 'filter port, %s: %s\n' "$FILTER_HUNG_NAME" "$(cat "$tmp" 2>/dev/null)" >>"$log"
+	out=$(ASH_TIMEOUT=45 ash "run-as $PKG ping -c 1 -W 3 $FILTER_HUNG_NAME" 2>&1 | head -n 3)
+	printf 'system resolver as the app, %s:\n%s\n' "$FILTER_HUNG_NAME" "$out" >>"$log"
+	if [ -n "$rcode" ]; then
+		check filter_hung fail "the stopped filter's port answered $rcode for $FILTER_HUNG_NAME"
+	elif grep -q -F "PING $FILTER_HUNG_NAME (" <<<"$out"; then
+		check filter_hung fail "an app resolved $FILTER_HUNG_NAME while the filter was stopped: $(head -n 1 <<<"$out")"
+	else
+		check filter_hung ok "no answer for $FILTER_HUNG_NAME while the filter was stopped (its port timed out; the app: $(head -n 1 <<<"$out"))"
+	fi
+	# 2, resumed.
+	ASH_TIMEOUT=15 ash "kill -CONT $pid" >>"$log" 2>&1
+	printf 'filter pid %s resumed (SIGCONT)\n' "$pid" >>"$log"
+	sleep 2
+	"${CITOOL[@]}" dns-query --port "$DNS_PORT" --name "$FILTER_HUNG_NAME" --timeout 20 >"$tmp" 2>/dev/null || true
+	printf 'filter port, %s: %s\n' "$FILTER_HUNG_NAME" "$(cat "$tmp" 2>/dev/null)" >>"$log"
+	if [ "$("${CITOOL[@]}" json-get "$tmp" rcode)" = NOERROR ]; then
+		check filter_resumed ok "answered $FILTER_HUNG_NAME through Tor again: $("${CITOOL[@]}" json-get "$tmp" answers)"
+	else
+		check filter_resumed warn "no answer through Tor after the filter resumed: $(cat "$tmp" 2>/dev/null)"
+	fi
+	# 3, killed.
+	ASH_TIMEOUT=15 ash "kill -KILL $pid" >>"$log" 2>&1
+	"${CITOOL[@]}" dns-query --port "$DNS_PORT" --name "$FILTER_HUNG_NAME" --timeout 2 >"$tmp" 2>/dev/null || true
+	printf 'filter pid %s killed (SIGKILL); at once, filter port: %s\n' "$pid" "$(cat "$tmp" 2>/dev/null)" >>"$log"
+	rcode=$("${CITOOL[@]}" json-get "$tmp" rcode)
+	if [ -z "$rcode" ]; then
+		check filter_killed ok "the killed filter's port gave no answer: $("${CITOOL[@]}" json-get "$tmp" error)"
+	else
+		check filter_killed warn "answered $rcode at once: the module had already started a new filter"
+	fi
+	t0=$SECONDS pid2=
+	while [ $((SECONDS - t0)) -lt 90 ]; do
+		pid2=$(ASH_TIMEOUT=15 ash "cat $FILTER_PIDFILE" | tr -cd '0-9')
+		if [ -n "$pid2" ] && [ "$pid2" != "$pid" ] && ASH_TIMEOUT=15 ash "kill -0 $pid2" >/dev/null 2>&1; then
+			break
+		fi
+		pid2=
+		sleep 3
+	done
+	sleep 2
+	if [ -n "$pid2" ]; then
+		"${CITOOL[@]}" dns-query --port "$DNS_PORT" --name doubleclick.net --timeout 10 >"$tmp" 2>/dev/null || true
+		printf 'new filter pid %s after %s s; doubleclick.net: %s\n' "$pid2" "$((SECONDS - t0))" "$(cat "$tmp" 2>/dev/null)" >>"$log"
+	fi
+	ASH_TIMEOUT=15 ash "grep -F 'dnsfilter: ' $RT/log/module.log | tail -n 4" >>"$log" 2>&1
+	if [ -z "$pid2" ]; then
+		check filter_restarted fail "no new filter within 90 s of the kill"
+	elif [ "$("${CITOOL[@]}" json-get "$tmp" blocked)" = true ]; then
+		check filter_restarted ok "the module started a new filter (pid $pid2) within $((SECONDS - t0)) s, and it blocks doubleclick.net"
+	else
+		check filter_restarted fail "the new filter (pid $pid2) did not block doubleclick.net: $(cat "$tmp" 2>/dev/null)"
+	fi
+	rm -f "$tmp"
+}
+
 # tor_page: UI5's Tor page, opened from the status screen's Tor card, and
 # a screenshot of it (tor-page) before View circuits is opened: with the
 # list open the window is secure (FLAG_SECURE, WindowRules: the circuits
@@ -1654,6 +1738,7 @@ if wait_bootstrap; then
 	screenshot status-2-bootstrapped
 	tracker_test
 	screenshot status-3-after-tracker-test
+	filter_down_test
 	tor_page
 	time_first_check
 else
